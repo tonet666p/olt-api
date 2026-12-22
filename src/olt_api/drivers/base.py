@@ -135,11 +135,19 @@ class CliSession(Protocol):
 
 
 class OltDriver(Protocol):
-    """Operaciones de solo lectura. Cualquier error es un ``OltError``."""
+    """Operaciones de solo lectura. Cualquier error es un ``OltError``.
+
+    Tras un ``CommandError`` o un ``ParseError`` la sesión sigue sirviendo, salvo en
+    ``read_signals``, que puede quedar dentro de un submodo.
+    """
 
     def read_version(self) -> OltVersion: ...
 
     def read_boards(self) -> list[Board]: ...
+
+    def pon_ports(self, board: Board) -> list[PonPort] | None:
+        """Puertos PON de una tarjeta, vacío si no tiene. ``None`` si el modelo es desconocido."""
+        ...
 
     def read_unconfigured_onus(self) -> list[UnconfiguredOnu]: ...
 

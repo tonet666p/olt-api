@@ -1,0 +1,243 @@
+"""Consultas a la base. No confirman la transacción: eso lo decide el servicio."""
+
+from collections.abc import Collection, Mapping, Sequence
+from datetime import datetime, timedelta
+from typing import Any
+
+from sqlalchemy import Select, delete, func, insert, or_, select, tuple_, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from olt_api.db.models import Job, JobKind, Olt, Onu, OnuSignalReading, RunState, UnconfiguredOnu
+from olt_api.drivers import base
+
+
+async def _page[T](
+    session: AsyncSession, query: Select[T], limit: int, offset: int
+) -> tuple[Sequence[T], int]:
+    total = await session.scalar(select(func.count()).select_from(query.order_by(None).subquery()))
+    items = (await session.scalars(query.limit(limit).offset(offset))).all()
+    return items, total or 0
+
+
+# OLTs
+
+
+async def list_olts(session: AsyncSession, limit: int, offset: int) -> tuple[Sequence[Olt], int]:
+    return await _page(session, select(Olt).order_by(Olt.name), limit, offset)
+
+
+async def lock_olt(session: AsyncSession, olt_id: int) -> Olt | None:
+    """Bloquea la fila: mientras tanto nadie puede crear trabajos para esa OLT."""
+    return await session.scalar(select(Olt).where(Olt.id == olt_id).with_for_update())
+
+
+# ONUs
+
+
+async def list_onus(
+    session: AsyncSession,
+    *,
+    olt_id: int | None,
+    slot: int | None,
+    port: int | None,
+    run_state: RunState | None,
+    search: str | None,
+    limit: int,
+    offset: int,
+) -> tuple[Sequence[Onu], int]:
+    query = select(Onu).order_by(Onu.olt_id, Onu.frame, Onu.slot, Onu.port, Onu.onu_id, Onu.id)
+    if olt_id is not None:
+        query = query.where(Onu.olt_id == olt_id)
+    if slot is not None:
+        query = query.where(Onu.slot == slot)
+    if port is not None:
+        query = query.where(Onu.port == port)
+    if run_state is not None:
+        query = query.where(Onu.run_state == run_state)
+    if search:
+        query = query.where(
+            or_(
+                Onu.serial_number.icontains(search, autoescape=True),
+                Onu.description.icontains(search, autoescape=True),
+            )
+        )
+    return await _page(session, query, limit, offset)
+
+
+async def list_unconfigured_onus(
+    session: AsyncSession, olt_id: int, limit: int, offset: int
+) -> tuple[Sequence[UnconfiguredOnu], int]:
+    query = (
+        select(UnconfiguredOnu)
+        .where(UnconfiguredOnu.olt_id == olt_id)
+        .order_by(
+            UnconfiguredOnu.frame,
+            UnconfiguredOnu.slot,
+            UnconfiguredOnu.port,
+            UnconfiguredOnu.serial_number,
+        )
+    )
+    return await _page(session, query, limit, offset)
+
+
+async def save_onus(
+    session: AsyncSession,
+    olt_id: int,
+    ports: Collection[base.PonPort],
+    onus: Collection[base.OnuStatus],
+    now: datetime,
+) -> None:
+    """Guarda lo leído en ``ports`` y borra las ONUs que ya no están en esos puertos.
+
+    Los puertos que no se pudieron leer conservan sus ONUs con la fecha anterior.
+    """
+    # Si un serial apareciera en dos puertos, vale el registro que está en línea.
+    by_serial = {
+        onu.serial_number: onu for onu in sorted(onus, key=lambda onu: onu.run_state == "online")
+    }
+    if by_serial:
+        statement = pg_insert(Onu)
+        identity = {"id", "olt_id", "serial_number"}
+        statement = statement.on_conflict_do_update(
+            index_elements=["olt_id", "serial_number"],
+            set_={
+                column.name: statement.excluded[column.name]
+                for column in Onu.__table__.columns
+                if column.name not in identity
+            },
+        )
+        await session.execute(
+            statement,
+            [
+                {
+                    "olt_id": olt_id,
+                    "last_synced_at": now,
+                    **onu.port.model_dump(),
+                    **onu.model_dump(exclude={"port"}),
+                }
+                for onu in by_serial.values()
+            ],
+        )
+    if ports:
+        await session.execute(
+            delete(Onu).where(
+                Onu.olt_id == olt_id,
+                tuple_(Onu.frame, Onu.slot, Onu.port).in_(
+                    [(port.frame, port.slot, port.port) for port in ports]
+                ),
+                Onu.last_synced_at < now,
+            )
+        )
+
+
+async def replace_unconfigured_onus(
+    session: AsyncSession, olt_id: int, onus: Collection[base.UnconfiguredOnu], now: datetime
+) -> None:
+    await session.execute(delete(UnconfiguredOnu).where(UnconfiguredOnu.olt_id == olt_id))
+    by_serial = {onu.serial_number: onu for onu in onus}
+    if by_serial:
+        await session.execute(
+            insert(UnconfiguredOnu),
+            [
+                {
+                    "olt_id": olt_id,
+                    "last_synced_at": now,
+                    **onu.port.model_dump(),
+                    **onu.model_dump(exclude={"port"}),
+                }
+                for onu in by_serial.values()
+            ],
+        )
+
+
+async def save_signals(
+    session: AsyncSession,
+    olt_id: int,
+    signals: Mapping[str, base.OnuSignal],
+    now: datetime,
+) -> None:
+    """Guarda las mediciones, indicadas por número de serie, de las ONUs conocidas."""
+    ids = await session.execute(
+        select(Onu.serial_number, Onu.id).where(
+            Onu.olt_id == olt_id, Onu.serial_number.in_(signals)
+        )
+    )
+    for serial_number, onu_pk in ids:
+        values = signals[serial_number].model_dump(exclude={"port", "onu_id"})
+        await session.merge(OnuSignalReading(id=onu_pk, last_synced_at=now, **values))
+
+
+# Trabajos
+
+
+async def create_job(
+    session: AsyncSession, olt_id: int, kind: JobKind, onu_id: int | None
+) -> Job | None:
+    """Crea el trabajo, o devuelve ``None`` si ya hay uno igual en espera."""
+    return await session.scalar(
+        pg_insert(Job)
+        .values(olt_id=olt_id, kind=kind, onu_id=onu_id)
+        .on_conflict_do_nothing()
+        .returning(Job)
+    )
+
+
+async def find_queued_job(
+    session: AsyncSession, olt_id: int, kind: JobKind, onu_id: int | None
+) -> Job | None:
+    return await session.scalar(
+        select(Job).where(
+            Job.olt_id == olt_id,
+            Job.kind == kind,
+            Job.onu_id.is_not_distinct_from(onu_id),
+            Job.status == "queued",
+        )
+    )
+
+
+async def has_active_jobs(session: AsyncSession, olt_id: int) -> bool:
+    query = select(Job.id).where(Job.olt_id == olt_id, Job.finished_at.is_(None)).limit(1)
+    return await session.scalar(query) is not None
+
+
+async def start_job(session: AsyncSession, job_id: int) -> Job | None:
+    """Pasa el trabajo a ``running``, o devuelve ``None`` si ya no estaba en espera."""
+    return await session.scalar(
+        update(Job)
+        .where(Job.id == job_id, Job.status == "queued")
+        .values(status="running", started_at=func.now())
+        .returning(Job)
+    )
+
+
+async def finish_job(
+    session: AsyncSession,
+    job_id: int,
+    *,
+    error: tuple[str, str] | None = None,
+    warnings: Sequence[dict[str, Any]] = (),
+) -> None:
+    """Cierra el trabajo si sigue activo. ``error`` es el código y el detalle."""
+    code, detail = error or (None, None)
+    await session.execute(
+        update(Job)
+        .where(Job.id == job_id, Job.finished_at.is_(None))
+        .values(
+            status="failed" if error else "succeeded",
+            error_code=code,
+            error_detail=detail,
+            warnings=list(warnings),
+            finished_at=func.now(),
+        )
+    )
+
+
+async def list_unqueued_jobs(session: AsyncSession, older_than: timedelta) -> Sequence[int]:
+    """Trabajos que nunca llegaron a la cola porque la API se cortó a mitad de camino."""
+    query = select(Job.id).where(
+        Job.status == "queued",
+        Job.queue_job_id.is_(None),
+        Job.created_at < func.now() - older_than,
+    )
+    return (await session.scalars(query)).all()

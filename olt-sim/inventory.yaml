@@ -95,6 +95,11 @@ hosts:
               28  5A5445470000001D -                -     -/-          CLIENTE_VEINTE_zone_Z
               33  4143484700000022 ATW-624G         621   -/-          APELLIDO DIECISEIS, N
               ------------------------------------------------------------------------------
+          display ont info summary 0/1/12:
+            mode: [enable, config]
+            output: |2
+              Command is being executed. Please wait
+              Failure: The ONT does not exist
           display ont optical-info 0 all:
             mode: [config]
             output: |2

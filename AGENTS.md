@@ -18,7 +18,7 @@ Equipos iniciales: Huawei SmartAX (`huawei_smartax`) y ZTE C320 (`zte_zxros`). H
 |---|---|
 | Lenguaje | Python 3.15, también en el simulador; gestionado con `uv` |
 | API | FastAPI, Pydantic v2, `pydantic-settings` |
-| Datos | PostgreSQL, SQLAlchemy 2 asíncrono con `asyncpg`, Alembic |
+| Datos | PostgreSQL, SQLAlchemy 2 asíncrono con `asyncpg`, Alembic; `psycopg` solo porque Procrastinate lo exige |
 | Trabajos | Procrastinate (cola sobre PostgreSQL, con bloqueo por clave; evita añadir Redis) |
 | OLT | Netmiko 4.8+, TextFSM con plantillas propias |
 | Calidad | `ruff`, `mypy --strict`, `pytest` |
@@ -30,13 +30,14 @@ No agregues otra dependencia de ejecución sin explicar por qué no basta lo ant
 
 ```bash
 uv sync                                         # instalar dependencias
-uv run alembic upgrade head                     # migraciones (desde la fase 3)
+uv run alembic upgrade heads                    # migraciones: las propias y las de Procrastinate
 uv run fastapi dev src/olt_api/main.py          # API en :8000, documentación en /docs
-uv run python -m olt_api.worker                 # worker que habla con las OLTs (desde la fase 3)
+uv run python -m olt_api.worker                 # worker que habla con las OLTs
 uv run ruff check --fix . && uv run ruff format .
-uv run mypy src
+uv run mypy src tests migrations
 uv run pytest                                   # unitarias, sin red
-uv run pytest -m sim                            # integración, requiere olt-sim levantado
+uv run pytest -m "db and not sim"               # API, cola y worker, requiere PostgreSQL
+uv run pytest -m sim                            # integración, requiere olt-sim y PostgreSQL
 ```
 
 Levantar el simulador: `olt-sim/README.md`. Si un comando de esta lista deja de ser cierto, corrígelo aquí en el mismo cambio.
@@ -87,6 +88,7 @@ Comportamientos de Netmiko comprobados contra el simulador:
 Comportamientos de Huawei SmartAX, tomados de las fuentes de `tests/fixtures/huawei_smartax/README.md`:
 
 - Sin ONUs por autorizar, `display ont autofind all` responde con un `Failure:`. Es una lista vacía, no un error.
+- En un puerto sin ONUs, `display ont info summary` responde `Failure: The ONT does not exist`. También es una lista vacía.
 - `display ont optical-info` solo existe dentro de `interface gpon`. `display ont info summary` da estado y potencia en la ONU sin entrar en configuración, pero no la potencia que recibe la OLT.
 - `display ont info summary` corta los textos largos: la descripción a 21 caracteres y la causa de caída a 25. No uses esa descripción como nombre completo del cliente.
 - `display ont optical-info` omite las ONUs apagadas. Algunas en línea no informan su potencia, pero sí llega la que recibe la OLT.

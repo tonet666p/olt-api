@@ -5,9 +5,15 @@ description = "API REST para administrar OLTs GPON Huawei y ZTE"
 readme = "README.md"
 requires-python = ">=3.15"
 dependencies = [
+    "alembic>=1.20.1",
+    "asyncpg>=0.32.0",
+    "cryptography>=51.0.1",
     "fastapi[standard]>=0.168",
     "netmiko>=4.8",
+    "procrastinate[alembic]>=3.12.0",
+    "psycopg[binary]>=3.3.10",
     "pydantic-settings>=2.16",
+    "sqlalchemy[asyncio]>=2.1.10",
     "textfsm>=2.1",
 ]
 
@@ -27,12 +33,18 @@ packages = ["src/olt_api"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-m 'not sim' --strict-markers"
-markers = ["sim: requiere el simulador olt-sim en los puertos 6000 y 6001"]
+addopts = "-m 'not sim and not db' --strict-markers"
+markers = [
+    "db: requiere PostgreSQL en OLT_API_TEST_DATABASE_URL",
+    "sim: requiere el simulador olt-sim en los puertos 6000 y 6001",
+]
 
 [tool.mypy]
 strict = true
 plugins = ["pydantic.mypy"]
+# Las carpetas de pruebas no son paquetes y cada una puede tener su conftest.py.
+explicit_package_bases = true
+mypy_path = ["src", "tests/db"]
 
 [[tool.mypy.overrides]]
 module = "textfsm.*"
@@ -47,3 +59,4 @@ select = ["E", "F", "I", "UP", "B", "ASYNC", "S", "RUF"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S106"]
+"migrations/versions/**" = ["E501"]

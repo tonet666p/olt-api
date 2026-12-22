@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from olt_api.drivers.base import CommandError, OltDriver, ParseError, PonPort
+from olt_api.drivers.base import Board, CommandError, OltDriver, ParseError, PonPort
 from olt_api.drivers.huawei_smartax import commands
 from olt_api.drivers.huawei_smartax.driver import HuaweiSmartAxDriver
 
@@ -53,6 +53,20 @@ def test_another_autofind_failure_is_an_error() -> None:
         HuaweiSmartAxDriver(session).read_unconfigured_onus()
 
 
+def test_a_port_without_onus_is_empty() -> None:
+    port = PonPort(slot=1, port=12)
+    session = FakeSession(
+        {"display ont info summary 0/1/12": fixture("V100R018/onu_summary_empty")}
+    )
+    assert HuaweiSmartAxDriver(session).read_onus(port) == []
+
+
+def test_another_summary_failure_is_an_error() -> None:
+    session = FakeSession({"display ont info summary 0/1/0": "  Failure: System is busy"})
+    with pytest.raises(CommandError, match="System is busy"):
+        HuaweiSmartAxDriver(session).read_onus(PORT)
+
+
 def test_onus_from_another_port_are_rejected() -> None:
     session = FakeSession({"display ont info summary 0/1/7": fixture("V100R018/onu_summary")})
     with pytest.raises(ParseError):
@@ -76,3 +90,13 @@ def test_signals_stop_if_the_interface_does_not_exist() -> None:
     with pytest.raises(CommandError):
         HuaweiSmartAxDriver(session).read_signals(PORT)
     assert session.sent == ["interface gpon 0/1"]
+
+
+@pytest.mark.parametrize(
+    ("name", "count"),
+    [("H901GPHF", 16), ("H906CGHF", 16), ("H903MPLB", 0), ("H903PILA", 0), ("H901XXXX", None)],
+)
+def test_pon_ports_of_each_board(name: str, count: int | None) -> None:
+    board = Board(slot=3, name=name, status="Normal", online=None)
+    ports = HuaweiSmartAxDriver(FakeSession({})).pon_ports(board)
+    assert ports == (None if count is None else [PonPort(slot=3, port=p) for p in range(count)])

@@ -10,6 +10,12 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from olt_api.schemas.problem import FieldError, Problem
+from olt_api.services.errors import (
+    ConflictError,
+    NotFoundError,
+    ServiceError,
+    UnavailableError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +52,17 @@ async def _handle_api_error(_: Request, exc: ApiError) -> JSONResponse:
     return _problem(exc.status, exc.code, exc.detail)
 
 
+_SERVICE_ERROR_STATUS: dict[type[ServiceError], HTTPStatus] = {
+    NotFoundError: HTTPStatus.NOT_FOUND,
+    ConflictError: HTTPStatus.CONFLICT,
+    UnavailableError: HTTPStatus.SERVICE_UNAVAILABLE,
+}
+
+
+async def _handle_service_error(_: Request, exc: ServiceError) -> JSONResponse:
+    return _problem(_SERVICE_ERROR_STATUS[type(exc)], exc.code, exc.detail)
+
+
 async def _handle_http_exception(_: Request, exc: HTTPException) -> JSONResponse:
     status = HTTPStatus(exc.status_code)
     return _problem(status, status.name.lower(), exc.detail, headers=exc.headers)
@@ -69,6 +86,7 @@ async def _handle_unexpected_error(request: Request, exc: Exception) -> JSONResp
 
 def register_error_handlers(app: FastAPI) -> None:
     app.exception_handler(ApiError)(_handle_api_error)
+    app.exception_handler(ServiceError)(_handle_service_error)
     app.exception_handler(HTTPException)(_handle_http_exception)
     app.exception_handler(RequestValidationError)(_handle_validation_error)
     app.exception_handler(Exception)(_handle_unexpected_error)
