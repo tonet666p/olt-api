@@ -1,0 +1,87 @@
+# Inventario de SIMNOS: una OLT Huawei simulada (huawei_smartax)
+default:
+  username: admin
+  password: admin
+  server:
+    plugin: AsyncSshServer
+    configuration:
+      address: 0.0.0.0          # necesario dentro del contenedor
+      ssh_key_file: /app/keys/ssh_host_rsa_key
+      ssh_banner: "OLT lab (SIMNOS)"
+
+hosts:
+  olt-lab:
+    device_type: huawei_smartax
+    port: 6000
+    # Salidas capturadas de tu OLT real (carpeta overlay/huawei_smartax/)
+    overlay:
+      override_commands: all
+    nos:
+      plugin: huawei_smartax
+      configuration:
+        commands:
+          # Modo configuración, como en la OLT real (Netmiko usa "config" / "return")
+          config:
+            mode: [enable]
+            new_mode: config
+            output: ""
+          return:
+            mode: [enable, config]
+            new_mode: enable
+            output: ""
+          quit:                 # en config sale de la interfaz; en user/enable cierra sesión
+            mode: [user, enable, config]
+            transitions:
+              user: {exit: true}
+              enable: {exit: true}
+              config: {new_mode: config}
+            output: ""
+          interface gpon 0/0:
+            mode: [config]
+            output: ""
+          # SIMNOS compara el comando completo: hay que registrar la línea exacta
+          'ont add 0 sn-auth "48575443A1B2C3D4" omci ont-lineprofile-id 10 ont-srvprofile-id 10 desc "cliente-prueba"':
+            mode: [config]
+            output: "  Number of ONTs that can be added: 1, success: 1\n  PortID :0, ONTID :5"
+          save:
+            mode: [enable, config]
+            output: "  The data of the configuration file is being saved... done"
+
+  # OLT ZTE C320 (plataforma propia en platforms/zte_c320/). El nombre del host es el prompt.
+  ZXAN:
+    port: 6001
+    nos:
+      plugin: /app/platforms/zte_c320
+      configuration:
+        commands:
+          # Alta de una ONU de ejemplo. SIMNOS compara líneas exactas.
+          interface gpon-olt_1/1/1:
+            mode: [config, config_if]
+            new_mode: config_if
+            output: ""
+          onu 2 type ZTE-F660 sn ZTEGC8B71234:
+            mode: [config_if]
+            output: ""
+          interface gpon-onu_1/1/1:2:
+            mode: [config, config_if]
+            new_mode: config_if
+            output: ""
+          name cliente-prueba:
+            mode: [config_if]
+            output: ""
+          tcont 1 profile 1G:
+            mode: [config_if]
+            output: ""
+          gemport 1 tcont 1:
+            mode: [config_if]
+            output: ""
+          service-port 1 vport 1 user-vlan 100 vlan 100:
+            mode: [config_if]
+            output: ""
+          pon-onu-mng gpon-onu_1/1/1:2:
+            mode: [config, config_if]
+            new_mode: onu_mng
+            output: ""
+          service 1 gemport 1 vlan 100:
+            mode: [onu_mng]
+            output: ""

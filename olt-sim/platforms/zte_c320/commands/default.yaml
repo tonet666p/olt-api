@@ -1,0 +1,4 @@
+command: _default_
+type: custom
+help: respuesta para comandos desconocidos
+output: default.txt

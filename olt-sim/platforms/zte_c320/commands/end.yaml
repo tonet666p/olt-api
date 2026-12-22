@@ -1,0 +1,5 @@
+command: end
+type: custom
+help: vuelve al modo privilegiado
+mode: [config, config_if, onu_mng]
+new_mode: enable

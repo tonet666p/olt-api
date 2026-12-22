@@ -1,0 +1,4 @@
+OnuIndex                 Sn                  State
+---------------------------------------------------------------------
+gpon-onu_1/1/1:1         ZTEGC8B71234        unknown
+gpon-onu_1/1/2:1         ZTEGC5D90AB1        unknown

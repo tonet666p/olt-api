@@ -1,0 +1,9 @@
+command: exit
+type: custom
+help: sube un nivel; en modo privilegiado cierra la sesión
+mode: [enable, config, config_if, onu_mng]
+transitions:
+  enable: {exit: true}
+  config: {new_mode: enable}
+  config_if: {new_mode: config}
+  onu_mng: {new_mode: config}

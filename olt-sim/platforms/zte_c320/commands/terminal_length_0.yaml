@@ -1,0 +1,5 @@
+command: terminal length 0
+type: custom
+disables_paging: true
+help: desactiva la paginación
+mode: [enable]

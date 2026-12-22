@@ -1,0 +1,5 @@
+command: show gpon onu uncfg
+type: custom
+help: ONUs detectadas sin configurar
+mode: [enable, config, config_if]
+output: show_gpon_onu_uncfg.txt

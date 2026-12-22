@@ -1,0 +1,5 @@
+command: show card
+type: custom
+help: tarjetas instaladas
+mode: [enable, config, config_if]
+output: show_card.txt
