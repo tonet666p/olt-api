@@ -18,9 +18,15 @@ DEVICE_TYPE = "huawei_smartax"
 # Así informa la OLT que no hay ONUs pendientes: no es un fallo.
 _NO_AUTOFIND_ONUS = "The automatically found ONTs do not exist"
 
+# Puertos PON según las cuatro últimas letras del modelo de tarjeta.
+# GPHF, GPUF, GPLF y GPSF: https://www.hua-network.com/news/huawei-gpon-service-boards-for-ma5800-olt
+# CGHF: https://www.telecomate.com/h906cghf-xgpon-gpon-board
+# MPLB (controladora) y PILA (alimentación) no tienen puertos PON.
+_PON_PORTS = {"GPHF": 16, "GPUF": 16, "GPLF": 16, "GPSF": 16, "CGHF": 16, "MPLB": 0, "PILA": 0}
+
 
 class HuaweiSmartAxDriver:
-    """Trabaja sobre una sesión ya abierta. Tras un ``OltError`` hay que cerrarla."""
+    """Trabaja sobre una sesión ya abierta."""
 
     def __init__(self, session: CliSession) -> None:
         self._session = session
@@ -30,6 +36,12 @@ class HuaweiSmartAxDriver:
 
     def read_boards(self) -> list[Board]:
         return parsers.parse_boards(self._run(commands.display_boards(frame=0)))
+
+    def pon_ports(self, board: Board) -> list[PonPort] | None:
+        count = _PON_PORTS.get(board.name[-4:])
+        if count is None:
+            return None
+        return [PonPort(slot=board.slot, port=port) for port in range(count)]
 
     def read_unconfigured_onus(self) -> list[UnconfiguredOnu]:
         try:
