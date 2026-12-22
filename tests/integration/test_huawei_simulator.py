@@ -1,4 +1,4 @@
-"""Driver de Huawei contra olt-sim, cuyas respuestas son sintéticas."""
+"""Driver de Huawei contra olt-sim, que responde con las capturas de una MA5800-X7."""
 
 from collections.abc import Iterator
 
@@ -33,7 +33,10 @@ def test_all_reads_share_one_session(driver: HuaweiSmartAxDriver) -> None:
     assert 1 in {board.slot for board in driver.read_boards()}
     onus = driver.read_onus(PORT)
     signals = driver.read_signals(PORT)
-    assert [onu.onu_id for onu in onus] == [signal.onu_id for signal in signals]
+    # La OLT solo mide las ONUs en línea.
+    assert [onu.onu_id for onu in onus if onu.run_state == "online"] == [
+        signal.onu_id for signal in signals
+    ]
     # Después de entrar en la interfaz GPON la sesión sigue sirviendo.
     assert len(driver.read_unconfigured_onus()) == 2
 

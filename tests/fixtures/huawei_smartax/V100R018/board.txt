@@ -1,0 +1,20 @@
+{ <cr>||<K> }: 
+
+  Command:
+          display board 0
+  -------------------------------------------------------------------------
+  SlotID  BoardName  Status          SubType0 SubType1    Online/Offline
+  -------------------------------------------------------------------------
+  0     
+  1       H906CGHF   Normal                           
+  2       H901GPHF   Normal                           
+  3       H908CGHF   Normal                           
+  4     
+  5     
+  6     
+  7     
+  8       H903MPLB   Active_normal                    
+  9       H903MPLB   Standby_normal                   
+  10      H903PILA   Normal                           
+  11      H903PILA   Normal                           
+  -------------------------------------------------------------------------

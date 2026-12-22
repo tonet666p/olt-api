@@ -88,7 +88,8 @@ class UnconfiguredOnu(DomainModel):
 class OnuStatus(DomainModel):
     """Estado de una ONU autorizada.
 
-    Las fechas vienen sin zona horaria: son la hora local de la OLT.
+    Las fechas vienen sin zona horaria: son la hora local de la OLT. La descripción
+    puede venir cortada, y una ONU en línea puede no informar su potencia.
     """
 
     port: PonPort

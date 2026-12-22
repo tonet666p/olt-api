@@ -2,7 +2,7 @@
 
 API REST para administrar OLTs GPON Huawei SmartAX y ZTE C320 con FastAPI y Netmiko. Puede consumirla cualquier interfaz gráfica.
 
-**Estado:** fase 2, en curso. El driver de Huawei SmartAX lee versión, tarjetas, ONUs sin autorizar, estado y señal; falta contrastarlo con una captura real y hacer el de ZTE. La API solo expone `/health`: los drivers se usarán desde el worker en la fase 3.
+**Estado:** fase 2, en curso. El driver de Huawei SmartAX lee versión, tarjetas, ONUs sin autorizar, estado y señal; está comprobado con capturas de una MA5800-X7 R018. Falta el de ZTE. La API solo expone `/health`: los drivers se usarán desde el worker en la fase 3.
 
 ## Empezar
 

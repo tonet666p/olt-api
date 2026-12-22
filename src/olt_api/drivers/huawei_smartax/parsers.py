@@ -29,6 +29,9 @@ _ERROR = re.compile(
     r"|Incomplete command|Too many parameters).*$",
     re.IGNORECASE | re.MULTILINE,
 )
+# Con el modo interactivo activo, la OLT pide confirmar los parámetros y repite el
+# comando antes de responder. Netmiko lo desactiva, pero las capturas manuales lo traen.
+_PREAMBLE = re.compile(r"\A\s*(?:\{.*\}:[ \t]*\n\s*)?Command:[ \t]*\n.*\n")
 _AUTOFIND_TOTAL = re.compile(r"The number of GPON autofind ONT is (\d+)")
 
 
@@ -49,7 +52,7 @@ def _parsing(what: str, output: str) -> Iterator[None]:
 
 def _rows(template: str, output: str) -> list[dict[str, str]]:
     with (_TEMPLATES / f"{template}.textfsm").open(encoding="utf-8") as file:
-        rows: list[dict[str, str]] = TextFSM(file).ParseTextToDicts(output)
+        rows: list[dict[str, str]] = TextFSM(file).ParseTextToDicts(_PREAMBLE.sub("", output))
     return rows
 
 
@@ -168,7 +171,7 @@ def parse_onu_summary(output: str) -> list[OnuStatus]:
 
 
 def parse_optical_info(output: str, port: PonPort) -> list[OnuSignal]:
-    """La tabla no dice de qué puerto es, por eso se recibe."""
+    """La tabla no dice de qué puerto es, por eso se recibe. Omite las ONUs apagadas."""
     with _parsing("la señal óptica", output):
         signals = [
             OnuSignal(

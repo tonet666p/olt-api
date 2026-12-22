@@ -6,7 +6,7 @@ from olt_api.drivers.base import CommandError, OltDriver, ParseError, PonPort
 from olt_api.drivers.huawei_smartax import commands
 from olt_api.drivers.huawei_smartax.driver import HuaweiSmartAxDriver
 
-SYNTHETIC = Path(__file__).parents[2] / "fixtures" / "huawei_smartax" / "sintetica"
+FIXTURES = Path(__file__).parents[2] / "fixtures" / "huawei_smartax"
 PORT = PonPort(slot=1, port=0)
 
 
@@ -29,7 +29,7 @@ class FakeSession:
 
 
 def fixture(name: str) -> str:
-    return (SYNTHETIC / f"{name}.txt").read_text(encoding="utf-8")
+    return (FIXTURES / f"{name}.txt").read_text(encoding="utf-8")
 
 
 def test_commands() -> None:
@@ -43,7 +43,7 @@ def test_commands() -> None:
 
 
 def test_no_unconfigured_onus() -> None:
-    session = FakeSession({"display ont autofind all": fixture("autofind_empty")})
+    session = FakeSession({"display ont autofind all": fixture("sintetica/autofind_empty")})
     assert HuaweiSmartAxDriver(session).read_unconfigured_onus() == []
 
 
@@ -54,17 +54,20 @@ def test_another_autofind_failure_is_an_error() -> None:
 
 
 def test_onus_from_another_port_are_rejected() -> None:
-    session = FakeSession({"display ont info summary 0/1/7": fixture("onu_summary")})
+    session = FakeSession({"display ont info summary 0/1/7": fixture("V100R018/onu_summary")})
     with pytest.raises(ParseError):
         HuaweiSmartAxDriver(session).read_onus(PonPort(slot=1, port=7))
 
 
 def test_signals_are_read_inside_the_gpon_interface() -> None:
     session = FakeSession(
-        {"interface gpon 0/1": "", "display ont optical-info 0 all": fixture("optical_info")}
+        {
+            "interface gpon 0/1": "",
+            "display ont optical-info 0 all": fixture("V100R018/optical_info"),
+        }
     )
     driver: OltDriver = HuaweiSmartAxDriver(session)
-    assert len(driver.read_signals(PORT)) == 3
+    assert len(driver.read_signals(PORT)) == 9
     assert session.sent == ["interface gpon 0/1", "display ont optical-info 0 all", "<leave>"]
 
 

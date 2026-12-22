@@ -13,7 +13,7 @@ Usuario y clave de ambas: `admin` / `admin`.
 olt-sim/
 ├── Containerfile
 ├── inventory.yaml                    # las dos OLTs y los comandos de alta de ONU
-├── overlay/huawei_smartax/           # salidas de la Huawei (.txt), hoy sintéticas
+├── overlay/huawei_smartax/           # salidas de una MA5800-X7 anonimizadas (.txt)
 ├── platforms/zte_c320/
 │   ├── platform.yaml                 # modos y prompts de la C320
 │   └── commands/                     # un .yaml por comando + su salida .txt

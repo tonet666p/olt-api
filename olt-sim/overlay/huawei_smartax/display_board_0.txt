@@ -1,15 +1,16 @@
   -------------------------------------------------------------------------
   SlotID  BoardName  Status          SubType0 SubType1    Online/Offline
   -------------------------------------------------------------------------
-  1       H901GPHF   Normal
-  2
-  3       H901GPHF   Auto_find
-  4
-  5
-  6
-  7
-  8       H905MPLB   Active_normal   CPCF
-  9       H905MPLB   Standby_failed  CPCF                 Offline
-  18      H903PILA   Normal
-  19      H903PILA   Normal
+  0     
+  1       H906CGHF   Normal                           
+  2       H901GPHF   Normal                           
+  3       H908CGHF   Normal                           
+  4     
+  5     
+  6     
+  7     
+  8       H903MPLB   Active_normal                    
+  9       H903MPLB   Standby_normal                   
+  10      H903PILA   Normal                           
+  11      H903PILA   Normal                           
   -------------------------------------------------------------------------
