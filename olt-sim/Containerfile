@@ -1,0 +1,20 @@
+FROM docker.io/library/python:3.15-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    SIMNOS_DATA_DIR=/app/overlay
+
+RUN pip install --no-cache-dir simnos==3.0.1
+
+WORKDIR /app
+
+# Clave SSH propia del laboratorio (SIMNOS trae una pública por defecto, insegura)
+RUN mkdir -p /app/keys && python -c "import asyncssh; asyncssh.generate_private_key('ssh-rsa').write_private_key('/app/keys/ssh_host_rsa_key')"
+
+COPY inventory.yaml /app/inventory.yaml
+COPY overlay/ /app/overlay/
+COPY platforms/ /app/platforms/
+
+# 6000 = Huawei (huawei_smartax), 6001 = ZTE C320 (zte_c320)
+EXPOSE 6000 6001
+
+CMD ["simnos", "up", "-i", "/app/inventory.yaml", "-l", "INFO"]

@@ -1,0 +1,5 @@
+command: configure terminal
+type: custom
+help: entra al modo configuración
+mode: [enable]
+new_mode: config

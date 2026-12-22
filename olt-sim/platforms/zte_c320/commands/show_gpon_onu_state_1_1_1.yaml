@@ -1,0 +1,5 @@
+command: show gpon onu state gpon-olt_1/1/1
+type: custom
+help: estado de las ONUs del puerto 1/1/1
+mode: [enable, config, config_if]
+output: show_gpon_onu_state_1_1_1.txt

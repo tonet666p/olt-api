@@ -1,0 +1,5 @@
+command: write
+type: custom
+help: guarda la configuración
+mode: [enable]
+output: write.txt

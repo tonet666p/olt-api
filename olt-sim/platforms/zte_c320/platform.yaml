@@ -1,0 +1,13 @@
+# Plataforma propia para SIMNOS: OLT ZTE ZXAN C320
+# Al iniciar sesión la C320 entra directo en modo privilegiado (ZXAN#)
+modes:
+  enable:
+    prompt: "{{ base_prompt }}#"
+  config:
+    prompt: "{{ base_prompt }}(config)#"
+  config_if:
+    prompt: "{{ base_prompt }}(config-if)#"
+  onu_mng:
+    prompt: "{{ base_prompt }}(gpon-onu-mng)#"
+initial_mode: enable
+netmiko_device_type: zte_zxros
