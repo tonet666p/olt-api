@@ -1,0 +1,30 @@
+
+  VERSION : MA5800V100R018C00
+  PATCH   : SPH613
+  PRODUCT : MA5800-X7
+
+  Active Mainboard Running Area Information: 
+  --------------------------------------------------
+  Current Program Area : Area B 
+  Current Data Area : Area B 
+
+  Program Area A Version : MA5800V100R018C00 
+  Program Area B Version : MA5800V100R018C00 
+
+  Data Area A Version : MA5800V100R018C00 
+  Data Area B Version : MA5800V100R018C00 
+  --------------------------------------------------
+
+  Standby Mainboard Running Area Information: 
+  --------------------------------------------------
+  Current Program Area : Area B 
+  Current Data Area : Area B 
+
+  Program Area A Version : MA5800V100R018C00 
+  Program Area B Version : MA5800V100R018C00 
+
+  Data Area A Version : MA5800V100R018C00 
+  Data Area B Version : MA5800V100R018C00 
+  --------------------------------------------------
+
+  Uptime is 57 day(s), 5 hour(s), 22 minute(s), 41 second(s)

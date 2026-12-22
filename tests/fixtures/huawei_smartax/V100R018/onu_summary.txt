@@ -1,0 +1,52 @@
+{ <cr>||<K> }: 
+
+  Command:
+          display ont info summary 0/1/0
+  Command is being executed. Please wait
+  ------------------------------------------------------------------------------
+  In port 0/1/0, the total of ONTs are: 18, online: 9
+  ------------------------------------------------------------------------------
+  ONT  Run     Last                Last                Last                   
+  ID   State   UpTime              DownTime            DownCause
+  ------------------------------------------------------------------------------
+  0    offline -                   -                   -                        
+  1    online  2026-12-21 13:07:14 2026-12-21 13:06:07 LOSi/LOBi                
+  2    online  2026-12-21 18:55:42 2026-12-21 18:55:04 dying-gasp               
+  3    online  2026-12-20 16:00:15 2026-12-20 15:56:46 dying-gasp               
+  4    offline -                   -                   -                        
+  5    offline -                   -                   -                        
+  6    offline -                   -                   -                        
+  7    online  2026-12-21 16:14:04 -                   -                        
+  9    online  2026-12-21 13:07:14 2026-12-21 13:06:07 LOSi/LOBi                
+  12   offline -                   -                   -                        
+  13   online  2026-12-18 17:51:40 2026-12-18 17:03:06 dying-gasp               
+  15   offline -                   -                   -                        
+  18   offline -                   -                   -                        
+  19   offline -                   -                   -                        
+  22   online  2026-12-21 19:04:08 2026-12-21 19:02:22 dying-gasp               
+  26   online  2026-12-20 09:47:32 2026-12-20 09:43:48 dying-gasp               
+  28   offline -                   -                   -                        
+  33   online  2026-12-21 13:07:41 2026-12-21 13:06:07 LOSi/LOBi                
+  ------------------------------------------------------------------------------
+  ONT        SN        Type          Distance Rx/Tx power  Description
+  ID                                    (m)      (dBm)
+  ------------------------------------------------------------------------------
+  0   54504C4700000001 -                -     -/-          CLIENTE_zone_VLAN_110
+  1   4857544300000002 EG8041V5         640   -23.46/2.00  APELLIDO UNO, NOMBRES
+  2   4857544300000003 EG8041V5         503   -20.08/1.94  clientedos_zone_VLAN_
+  3   4143484700000004 ATW-622G         761   -/-          APELLIDO TRES, NOMBRE
+  4   4143484700000005 -                -     -/-          PON_0_zone_Zone_1_aut
+  5   47504F4E00000006 -                -     -/-          PON_0_zone_Zone_1_aut
+  6   4857544300000007 -                -     -/-          PON_0_zone_Zone_1_aut
+  7   4857544300000008 EG8145V5         577   -21.08/1.98  clientesiete_zone_VLA
+  9   485754430000000A EG8145V5         629   -26.77/2.43  PON_0_zone_Zone_1_aut
+  12  485754430000000D -                -     -/-          APELLIDO DOCE, NOMBRE
+  13  54504C470000000E XR500v           872   -18.04/1.72  APELLIDO TRECE, NOMBR
+  15  5A54454700000010 -                -     -/-          PON_0_zone_Zone_1_aut
+  18  5A54454700000013 -                -     -/-          PON_0_zone_Zone_1_aut
+  19  54504C4700000014 -                -     -/-          APELLIDO_CATORCE,_NOM
+  22  54504C4700000017 XR500v           811   -23.46/1.16  INSTITUCION_DE_EJEMPL
+  26  485754430000001B EG8145V5         428   -20.31/2.32  APELLIDO_QUINCE_NOMBR
+  28  5A5445470000001D -                -     -/-          CLIENTE_VEINTE_zone_Z
+  33  4143484700000022 ATW-624G         621   -/-          APELLIDO DIECISEIS, N
+  ------------------------------------------------------------------------------

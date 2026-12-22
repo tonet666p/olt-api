@@ -1,0 +1,13 @@
+Value VERSION (\S+)
+Value PATCH (\S+)
+Value PRODUCT (\S+)
+Value DAYS (\d+)
+Value HOURS (\d+)
+Value MINUTES (\d+)
+Value SECONDS (\d+)
+
+Start
+  ^\s*VERSION\s*:\s*${VERSION}\s*$$
+  ^\s*PATCH\s*:\s*${PATCH}\s*$$
+  ^\s*PRODUCT\s*:\s*${PRODUCT}\s*$$
+  ^\s*Uptime\s+is\s+${DAYS}\s+day\(s\),\s+${HOURS}\s+hour\(s\),\s+${MINUTES}\s+minute\(s\),\s+${SECONDS}\s+second\(s\)

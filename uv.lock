@@ -781,13 +781,14 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi", extra = ["standard"] },
+    { name = "netmiko" },
     { name = "pydantic-settings" },
+    { name = "textfsm" },
 ]
 
 [package.dev-dependencies]
 dev = [
     { name = "mypy" },
-    { name = "netmiko" },
     { name = "pytest" },
     { name = "ruff" },
 ]
@@ -795,13 +796,14 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", extras = ["standard"], specifier = ">=0.168" },
+    { name = "netmiko", specifier = ">=4.8" },
     { name = "pydantic-settings", specifier = ">=2.16" },
+    { name = "textfsm", specifier = ">=2.1" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "mypy", specifier = ">=2.5" },
-    { name = "netmiko", specifier = ">=4.8" },
     { name = "pytest", specifier = ">=9.2" },
     { name = "ruff", specifier = ">=0.17" },
 ]

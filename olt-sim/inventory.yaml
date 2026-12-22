@@ -13,7 +13,7 @@ hosts:
   olt-lab:
     device_type: huawei_smartax
     port: 6000
-    # Salidas capturadas de tu OLT real (carpeta overlay/huawei_smartax/)
+    # Salidas de una MA5800-X7 (carpeta overlay/huawei_smartax/)
     overlay:
       override_commands: all
     nos:
@@ -39,6 +39,81 @@ hosts:
           interface gpon 0/0:
             mode: [config]
             output: ""
+          interface gpon 0/1:
+            mode: [config]
+            output: ""
+          # Capturas de tests/fixtures/huawei_smartax/V100R018/. Están aquí y no en
+          # overlay/ porque un archivo no puede llevar "/" ni limitar el modo.
+          display ont info summary 0/1/0:
+            mode: [enable, config]
+            output: |2
+              Command is being executed. Please wait
+              ------------------------------------------------------------------------------
+              In port 0/1/0, the total of ONTs are: 18, online: 9
+              ------------------------------------------------------------------------------
+              ONT  Run     Last                Last                Last                   
+              ID   State   UpTime              DownTime            DownCause
+              ------------------------------------------------------------------------------
+              0    offline -                   -                   -                        
+              1    online  2026-12-21 13:07:14 2026-12-21 13:06:07 LOSi/LOBi                
+              2    online  2026-12-21 18:55:42 2026-12-21 18:55:04 dying-gasp               
+              3    online  2026-12-20 16:00:15 2026-12-20 15:56:46 dying-gasp               
+              4    offline -                   -                   -                        
+              5    offline -                   -                   -                        
+              6    offline -                   -                   -                        
+              7    online  2026-12-21 16:14:04 -                   -                        
+              9    online  2026-12-21 13:07:14 2026-12-21 13:06:07 LOSi/LOBi                
+              12   offline -                   -                   -                        
+              13   online  2026-12-18 17:51:40 2026-12-18 17:03:06 dying-gasp               
+              15   offline -                   -                   -                        
+              18   offline -                   -                   -                        
+              19   offline -                   -                   -                        
+              22   online  2026-12-21 19:04:08 2026-12-21 19:02:22 dying-gasp               
+              26   online  2026-12-20 09:47:32 2026-12-20 09:43:48 dying-gasp               
+              28   offline -                   -                   -                        
+              33   online  2026-12-21 13:07:41 2026-12-21 13:06:07 LOSi/LOBi                
+              ------------------------------------------------------------------------------
+              ONT        SN        Type          Distance Rx/Tx power  Description
+              ID                                    (m)      (dBm)
+              ------------------------------------------------------------------------------
+              0   54504C4700000001 -                -     -/-          CLIENTE_zone_VLAN_110
+              1   4857544300000002 EG8041V5         640   -23.46/2.00  APELLIDO UNO, NOMBRES
+              2   4857544300000003 EG8041V5         503   -20.08/1.94  clientedos_zone_VLAN_
+              3   4143484700000004 ATW-622G         761   -/-          APELLIDO TRES, NOMBRE
+              4   4143484700000005 -                -     -/-          PON_0_zone_Zone_1_aut
+              5   47504F4E00000006 -                -     -/-          PON_0_zone_Zone_1_aut
+              6   4857544300000007 -                -     -/-          PON_0_zone_Zone_1_aut
+              7   4857544300000008 EG8145V5         577   -21.08/1.98  clientesiete_zone_VLA
+              9   485754430000000A EG8145V5         629   -26.77/2.43  PON_0_zone_Zone_1_aut
+              12  485754430000000D -                -     -/-          APELLIDO DOCE, NOMBRE
+              13  54504C470000000E XR500v           872   -18.04/1.72  APELLIDO TRECE, NOMBR
+              15  5A54454700000010 -                -     -/-          PON_0_zone_Zone_1_aut
+              18  5A54454700000013 -                -     -/-          PON_0_zone_Zone_1_aut
+              19  54504C4700000014 -                -     -/-          APELLIDO_CATORCE,_NOM
+              22  54504C4700000017 XR500v           811   -23.46/1.16  INSTITUCION_DE_EJEMPL
+              26  485754430000001B EG8145V5         428   -20.31/2.32  APELLIDO_QUINCE_NOMBR
+              28  5A5445470000001D -                -     -/-          CLIENTE_VEINTE_zone_Z
+              33  4143484700000022 ATW-624G         621   -/-          APELLIDO DIECISEIS, N
+              ------------------------------------------------------------------------------
+          display ont optical-info 0 all:
+            mode: [config]
+            output: |2
+              -----------------------------------------------------------------------------
+              ONT  Rx power  Tx power  OLT Rx ONT  Temperature  Voltage  Current  Distance
+              ID   (dBm)     (dBm)     power(dBm)  (C)          (V)      (mA)     (m)
+              -----------------------------------------------------------------------------
+                1  -23.46    2.09      -30.00      41           3.360    5        640     
+                2  -20.00    1.86      -24.95      45           3.340    5        503     
+                3  -         -         -24.69      -            -        -        761     
+                7  -21.08    1.94      -25.69      45           3.280    12       577     
+                9  -26.77    2.30      -30.46      53           3.320    7        629     
+               13  -18.04    1.80      -23.19      60           3.220    15       872     
+               22  -23.46    1.38      -28.54      62           3.220    20       811     
+               26  -20.27    2.33      -25.09      45           3.320    10       428     
+               33  -         -         -29.59      -            -        -        621     
+              -----------------------------------------------------------------------------
+          _default_:
+            output: "  % Unknown command, the error locates at '^'"
           # SIMNOS compara el comando completo: hay que registrar la línea exacta
           'ont add 0 sn-auth "48575443A1B2C3D4" omci ont-lineprofile-id 10 ont-srvprofile-id 10 desc "cliente-prueba"':
             mode: [config]
