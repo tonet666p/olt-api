@@ -40,8 +40,11 @@ def test_sync_and_measure_a_simulated_olt(client: TestClient, lab: Settings) -> 
     asyncio.run(run_worker(lab, wait=False))
     job = client.get(sync.headers["location"]).json()
     assert job["status"] == "succeeded", job
-    # El simulador solo conoce 0/1/0: los otros 47 puertos de sus tres tarjetas dan aviso.
-    assert len(job["warnings"]) == 47
+    # El simulador conoce 0/1/0 y 0/1/12, que está vacío, y toma 0/1/1 como abreviatura
+    # de 0/1/12. Los otros 45 puertos de las tres tarjetas dan aviso.
+    targets = {warning["target"] for warning in job["warnings"]}
+    assert len(targets) == 45
+    assert not targets & {"0/1/0", "0/1/1", "0/1/12"}
 
     page = client.get("/api/v1/onus", params={"run_state": "online", "limit": 1}).json()
     assert page["total"] == 9

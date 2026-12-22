@@ -15,8 +15,9 @@ from olt_api.drivers.huawei_smartax import commands, parsers
 
 DEVICE_TYPE = "huawei_smartax"
 
-# Así informa la OLT que no hay ONUs pendientes: no es un fallo.
+# Así informa la OLT que no hay ONUs pendientes, o ninguna en un puerto: no es un fallo.
 _NO_AUTOFIND_ONUS = "The automatically found ONTs do not exist"
+_NO_PORT_ONUS = "The ONT does not exist"
 
 # Puertos PON según las cuatro últimas letras del modelo de tarjeta.
 # GPHF, GPUF, GPLF y GPSF: https://www.hua-network.com/news/huawei-gpon-service-boards-for-ma5800-olt
@@ -53,7 +54,12 @@ class HuaweiSmartAxDriver:
         return parsers.parse_unconfigured_onus(output)
 
     def read_onus(self, port: PonPort) -> list[OnuStatus]:
-        output = self._run(commands.display_onu_summary(port))
+        try:
+            output = self._run(commands.display_onu_summary(port))
+        except CommandError as exc:
+            if _NO_PORT_ONUS in exc.message:
+                return []
+            raise
         onus = parsers.parse_onu_summary(output)
         if any(onu.port != port for onu in onus):
             raise ParseError(f"La OLT devolvió ONUs de un puerto distinto de {port}.", output)

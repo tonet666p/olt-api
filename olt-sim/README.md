@@ -74,6 +74,8 @@ configuración, va en `inventory.yaml`, y hay que reconstruir la imagen.
 
 - SIMNOS compara líneas completas: cada comando con números de puerto, ONU o SN
   distintos se registra por separado (en `inventory.yaml` o en `commands/`).
+- También acepta abreviaturas: si solo está registrado `... 0/1/12`, responde lo mismo
+  a `... 0/1/1`. Un puerto que deba dar error no puede ser prefijo de uno registrado.
 - No hay estado: un alta de ONU no cambia lo que muestran los `show`/`display`.
 
 ## Comandos útiles

@@ -1,0 +1,6 @@
+{ <cr>||<K> }: 
+
+  Command:
+          display ont info summary 0/1/12
+  Command is being executed. Please wait
+  Failure: The ONT does not exist

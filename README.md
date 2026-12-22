@@ -39,7 +39,7 @@ curl "$API/onus?run_state=online"
 curl -X POST $API/onus/ID/signal-readings      # ID: el "id" de una ONU de la lista anterior
 ```
 
-El simulador solo conoce el puerto 0/1/0, así que la sincronización avisa de que no pudo leer los demás.
+El simulador solo conoce los puertos 0/1/0 y 0/1/12 (sin ONUs), así que la sincronización avisa de que no pudo leer los demás.
 
 ## Pruebas
 

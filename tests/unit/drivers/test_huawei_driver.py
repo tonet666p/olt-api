@@ -53,6 +53,20 @@ def test_another_autofind_failure_is_an_error() -> None:
         HuaweiSmartAxDriver(session).read_unconfigured_onus()
 
 
+def test_a_port_without_onus_is_empty() -> None:
+    port = PonPort(slot=1, port=12)
+    session = FakeSession(
+        {"display ont info summary 0/1/12": fixture("V100R018/onu_summary_empty")}
+    )
+    assert HuaweiSmartAxDriver(session).read_onus(port) == []
+
+
+def test_another_summary_failure_is_an_error() -> None:
+    session = FakeSession({"display ont info summary 0/1/0": "  Failure: System is busy"})
+    with pytest.raises(CommandError, match="System is busy"):
+        HuaweiSmartAxDriver(session).read_onus(PORT)
+
+
 def test_onus_from_another_port_are_rejected() -> None:
     session = FakeSession({"display ont info summary 0/1/7": fixture("V100R018/onu_summary")})
     with pytest.raises(ParseError):

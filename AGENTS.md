@@ -88,6 +88,7 @@ Comportamientos de Netmiko comprobados contra el simulador:
 Comportamientos de Huawei SmartAX, tomados de las fuentes de `tests/fixtures/huawei_smartax/README.md`:
 
 - Sin ONUs por autorizar, `display ont autofind all` responde con un `Failure:`. Es una lista vacía, no un error.
+- En un puerto sin ONUs, `display ont info summary` responde `Failure: The ONT does not exist`. También es una lista vacía.
 - `display ont optical-info` solo existe dentro de `interface gpon`. `display ont info summary` da estado y potencia en la ONU sin entrar en configuración, pero no la potencia que recibe la OLT.
 - `display ont info summary` corta los textos largos: la descripción a 21 caracteres y la causa de caída a 25. No uses esa descripción como nombre completo del cliente.
 - `display ont optical-info` omite las ONUs apagadas. Algunas en línea no informan su potencia, pero sí llega la que recibe la OLT.
