@@ -1,0 +1,22 @@
+Value Required NUMBER (\d+)
+Value PORT (\d+/\s*\d+/\s*\d+)
+Value SERIAL (\S+)
+Value VENDOR (\S+)
+Value SOFTWARE (\S+)
+Value MODEL (\S.*?)
+Value DETECTED_AT (\S.*?)
+
+Start
+  ^\s*-+\s*$$ -> Record
+  ^\s*Number\s*:\s*${NUMBER}\s*$$
+  ^\s*F/S/P\s*:\s*${PORT}\s*$$
+  ^\s*Ont\s+SN\s*:\s*${SERIAL}(\s+\(.*\))?\s*$$
+  ^\s*VendorID\s*:\s*${VENDOR}\s*$$
+  ^\s*Ont\s+SoftwareVersion\s*:\s*${SOFTWARE}\s*$$
+  ^\s*Ont\s+EquipmentID\s*:\s*${MODEL}\s*$$
+  ^\s*Ont\s+autofind\s+time\s*:\s*${DETECTED_AT}\s*$$
+  # Otros campos: cambian con el firmware y no se usan.
+  ^\s*[A-Za-z][\w /-]*:
+  ^\s*The\s+number\s+of\s+GPON\s+autofind\s+ONT\s+is\s+\d+\s*$$
+  ^\s*$$
+  ^. -> Error

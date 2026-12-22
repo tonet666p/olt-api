@@ -1,0 +1,20 @@
+Value Required SLOT (\d+)
+Value NAME (\S+)
+Value STATUS (\S+)
+Value SUBTYPE_0 ([A-Z0-9]+)
+Value SUBTYPE_1 ([A-Z0-9]+)
+Value ONLINE (Online|Offline)
+
+Start
+  ^\s*SlotID\s+BoardName\s+Status\s+SubType0\s+SubType1\s+Online/Offline\s*$$ -> Boards
+  ^\s*-+\s*$$
+  ^\s*$$
+  ^. -> Error
+
+Boards
+  # Ranura vacía.
+  ^\s*\d+\s*$$
+  ^\s*${SLOT}\s+${NAME}\s+${STATUS}(\s+${SUBTYPE_0})?(\s+${SUBTYPE_1})?(\s+${ONLINE})?\s*$$ -> Record
+  ^\s*-+\s*$$
+  ^\s*$$
+  ^. -> Error

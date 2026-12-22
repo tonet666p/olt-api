@@ -1,0 +1,39 @@
+# Cada puerto trae dos tablas. Se emite una fila por el encabezado del puerto y
+# una por ONU en cada tabla; parsers.py las une.
+Value Filldown PORT (\d+/\s*\d+/\s*\d+)
+Value TOTAL (\d+)
+Value ONU_ID (\d+)
+Value RUN_STATE (online|offline)
+Value LAST_UP (\S+\s\S+)
+Value LAST_DOWN (\S+\s\S+)
+Value DOWN_CAUSE (\S.*?)
+Value SERIAL ([0-9A-Z]{16})
+Value MODEL (\S+)
+Value DISTANCE (\d+)
+Value RX (-?\d+\.\d+)
+Value TX (-?\d+\.\d+)
+Value DESCRIPTION (\S.*?)
+
+Start
+  ^\s*In\s+port\s+${PORT}\s*,\s*the\s+total\s+of\s+ONTs\s+are:\s*${TOTAL}(,.*)?$$ -> Record
+  ^\s*ID\s+State\s+UpTime\s+DownTime\s+DownCause\s*$$ -> States
+  ^\s*ID\s+\(m\)\s+\(dBm\)\s*$$ -> Inventory
+  ^\s*ONT\s+(Run|SN)\s
+  ^\s*Command\s+is\s+being\s+executed
+  ^\s*-+\s*$$
+  ^\s*$$
+  ^. -> Error
+
+States
+  ^\s*${ONU_ID}\s+${RUN_STATE}\s+(-|${LAST_UP})\s+(-|${LAST_DOWN})\s+(-|${DOWN_CAUSE})\s*$$ -> Record
+  ^\s*ONT\s+SN\s -> Start
+  ^\s*-+\s*$$
+  ^\s*$$
+  ^. -> Error
+
+Inventory
+  ^\s*${ONU_ID}\s+${SERIAL}\s+(-|${MODEL})\s+(-|${DISTANCE})\s+(-|${RX})/(-|${TX})(\s+(-|${DESCRIPTION}))?\s*$$ -> Record
+  ^\s*In\s+port\s+${PORT}\s*,\s*the\s+total\s+of\s+ONTs\s+are:\s*${TOTAL}(,.*)?$$ -> Record Start
+  ^\s*-+\s*$$
+  ^\s*$$
+  ^. -> Error

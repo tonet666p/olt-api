@@ -13,7 +13,7 @@ Usuario y clave de ambas: `admin` / `admin`.
 olt-sim/
 ├── Containerfile
 ├── inventory.yaml                    # las dos OLTs y los comandos de alta de ONU
-├── overlay/huawei_smartax/           # salidas reales de la Huawei (.txt)
+├── overlay/huawei_smartax/           # salidas de la Huawei (.txt), hoy sintéticas
 ├── platforms/zte_c320/
 │   ├── platform.yaml                 # modos y prompts de la C320
 │   └── commands/                     # un .yaml por comando + su salida .txt
@@ -66,6 +66,9 @@ Luego `podman restart olt-sim`. Modos disponibles: `enable`, `config`, `config_i
 Guarda la salida en `overlay/huawei_smartax/` con el comando como nombre,
 espacios → `_` (`display ont autofind all` → `display_ont_autofind_all.txt`)
 y `podman restart olt-sim`.
+
+Si el comando lleva `/` (`display ont info summary 0/1/0`) o solo existe en modo
+configuración, va en `inventory.yaml`, y hay que reconstruir la imagen.
 
 ## Limitaciones
 

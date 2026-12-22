@@ -1,0 +1,22 @@
+Value Required ONU_ID (\d+)
+Value ONU_RX (-?\d+(\.\d+)?)
+Value ONU_TX (-?\d+(\.\d+)?)
+Value OLT_RX (-?\d+(\.\d+)?)
+Value TEMPERATURE (-?\d+(\.\d+)?)
+Value VOLTAGE (\d+(\.\d+)?)
+Value CURRENT (\d+(\.\d+)?)
+Value DISTANCE (\d+)
+
+Start
+  ^\s*ID\s+\(dBm\)\s+\(dBm\)\s+power\(dBm\)\s+\(C\)\s+\(V\)\s+\(mA\)\s+\(m\)\s*$$ -> Signals
+  ^\s*ONT\s+Rx\s+power\s+Tx\s+power\s+OLT\s+Rx\s+ONT\s+Temperature\s+Voltage\s+Current\s+Distance\s*$$
+  ^\s*Command\s+is\s+being\s+executed
+  ^\s*-+\s*$$
+  ^\s*$$
+  ^. -> Error
+
+Signals
+  ^\s*${ONU_ID}\s+(-|${ONU_RX})\s+(-|${ONU_TX})\s+(-|${OLT_RX})\s+(-|${TEMPERATURE})\s+(-|${VOLTAGE})\s+(-|${CURRENT})\s+(-|${DISTANCE})\s*$$ -> Record
+  ^\s*-+\s*$$
+  ^\s*$$
+  ^. -> Error

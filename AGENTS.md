@@ -81,7 +81,14 @@ Comportamientos de Netmiko comprobados contra el simulador:
 - Con `error_pattern`, la excepción deja la sesión **dentro del submodo** (`config-if`), y un `write` posterior falla. Tras cualquier error, cierra la sesión y abre otra para el rollback.
 - Huawei entra en modo usuario (`>`): llama a `enable()` antes de configurar. La ZTE C320 entra directo en `#`.
 - `use_textfsm=True` sin plantilla devuelve el texto crudo en vez de una lista. Usa `raise_parsing_error=True` o el parser propio.
+- Netmiko presenta como timeout una clave de host desconocida o cambiada. `session.py` la distingue y no la reintenta.
 - `ntc-templates` trae plantillas para Huawei SmartAX, pero ninguna GPON para ZTE. Prueba cada una con una captura antes de confiar en ella.
+
+Comportamientos de Huawei SmartAX, tomados de las fuentes de `tests/fixtures/huawei_smartax/README.md`:
+
+- Sin ONUs por autorizar, `display ont autofind all` responde con un `Failure:`. Es una lista vacía, no un error.
+- `display ont optical-info` solo existe dentro de `interface gpon`. `display ont info summary` da estado y potencia en la ONU sin entrar en configuración, pero no la potencia que recibe la OLT.
+- `display ont info summary` corta los textos largos, como la causa de caída.
 
 **Construcción de comandos** (`commands.py`): funciones puras que reciben modelos validados y devuelven `list[str]`. Los textos libres (descripción, nombre) usan lista blanca de caracteres y longitud máxima; rechaza saltos de línea, comillas, `?` y caracteres de control, porque permiten inyectar comandos.
 
