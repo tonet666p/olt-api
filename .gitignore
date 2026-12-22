@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+dist/
+
+# Secretos y configuración local
+.env
+CLAUDE.local.md
+*.pem
+*_rsa_key
+
+# Registros de sesión de Netmiko
+*.session.log
