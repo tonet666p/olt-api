@@ -31,6 +31,8 @@ logger = logging.getLogger(__name__)
 # Espera en segundos antes de cada reintento de una lectura.
 RETRY_DELAYS = (1.0, 3.0)
 
+type CommandLog = Callable[[str], None]
+
 _HOST_KEY_ERROR = re.compile(r"not found in known_hosts|Host key for server .* does not match")
 
 
@@ -64,15 +66,20 @@ def _translate_errors() -> Iterator[None]:
 
 
 class NetmikoSession:
-    def __init__(self, connection: BaseConnection, read_timeout: float) -> None:
+    def __init__(
+        self, connection: BaseConnection, read_timeout: float, on_command: CommandLog
+    ) -> None:
         self._connection = connection
         self._read_timeout = read_timeout
+        self._on_command = on_command
 
     def run(self, command: str) -> str:
+        self._on_command(command)
         with _translate_errors():
             return str(self._connection.send_command(command, read_timeout=self._read_timeout))
 
     def enter(self, context: str) -> str:
+        self._on_command(context)
         with _translate_errors():
             self._connection.config_mode()
             # El prompt cambia al entrar, así que no sirve el que Netmiko esperaría.
@@ -88,8 +95,12 @@ class NetmikoSession:
 
 
 @contextmanager
-def open_session(params: ConnectionParams) -> Iterator[CliSession]:
-    """Abre una sesión en modo privilegiado y la cierra siempre."""
+def open_session(params: ConnectionParams, on_command: CommandLog) -> Iterator[CliSession]:
+    """Abre una sesión en modo privilegiado y la cierra siempre.
+
+    ``on_command`` recibe cada comando justo antes de enviarlo, también si luego falla.
+    No recibe los que usa Netmiko para cambiar de modo, como ``enable`` o ``config``.
+    """
     with _translate_errors():
         connection = ConnectHandler(
             device_type=params.device_type,
@@ -104,12 +115,14 @@ def open_session(params: ConnectionParams) -> Iterator[CliSession]:
     try:
         with _translate_errors():
             connection.enable()
-        yield NetmikoSession(connection, params.read_timeout)
+        yield NetmikoSession(connection, params.read_timeout, on_command)
     finally:
         connection.disconnect()
 
 
-def read_with_retries[T](params: ConnectionParams, operation: Callable[[CliSession], T]) -> T:
+def read_with_retries[T](
+    params: ConnectionParams, operation: Callable[[CliSession], T], on_command: CommandLog
+) -> T:
     """Ejecuta una lectura y, si la OLT no responde, la repite en una sesión nueva.
 
     Es solo para lecturas: una escritura no se reintenta, porque un timeout no
@@ -117,10 +130,10 @@ def read_with_retries[T](params: ConnectionParams, operation: Callable[[CliSessi
     """
     for attempt, delay in enumerate(RETRY_DELAYS, start=1):
         try:
-            with open_session(params) as session:
+            with open_session(params, on_command) as session:
                 return operation(session)
         except OltUnreachableError:
             logger.warning("Lectura sin respuesta (intento %d); se reintenta", attempt)
             time.sleep(delay)
-    with open_session(params) as session:
+    with open_session(params, on_command) as session:
         return operation(session)

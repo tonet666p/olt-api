@@ -9,8 +9,10 @@ from olt_api.api.dependencies import (
     JOB_LOCATION,
     Limit,
     Offset,
+    OperatorDep,
     QueueDep,
     SessionDep,
+    ViewerDep,
     problems,
     set_job_location,
 )
@@ -25,6 +27,7 @@ router = APIRouter(prefix="/onus", tags=["onus"])
 
 @router.get("", operation_id="list_onus", summary="Buscar ONUs")
 async def list_onus(
+    _: ViewerDep,
     session: SessionDep,
     olt_id: int | None = None,
     slot: int | None = None,
@@ -60,7 +63,7 @@ async def list_onus(
     summary="Ver una ONU",
     responses=problems({404: "onu_not_found"}),
 )
-async def get_onu(onu_id: int, session: SessionDep) -> OnuRead:
+async def get_onu(onu_id: int, _: ViewerDep, session: SessionDep) -> OnuRead:
     return OnuRead.model_validate(await onus.get_onu(session, onu_id))
 
 
@@ -72,12 +75,12 @@ async def get_onu(onu_id: int, session: SessionDep) -> OnuRead:
     responses={202: JOB_LOCATION, **problems({404: "onu_not_found", 503: "queue_unavailable"})},
 )
 async def create_signal_reading(
-    onu_id: int, session: SessionDep, queue: QueueDep, response: Response
+    onu_id: int, current: OperatorDep, session: SessionDep, queue: QueueDep, response: Response
 ) -> JobRead:
     """Al terminar el trabajo, la medición queda en el campo `signal` de la ONU."""
     onu = await onus.get_onu(session, onu_id)
     job = await jobs.request_job(
-        session, queue, olt_id=onu.olt_id, kind="measure_signal", onu_id=onu.id
+        session, queue, current.actor, olt_id=onu.olt_id, kind="measure_signal", onu_id=onu.id
     )
     set_job_location(response, job)
     return JobRead.model_validate(job)

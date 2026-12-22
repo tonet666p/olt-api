@@ -19,6 +19,7 @@ Equipos iniciales: Huawei SmartAX (`huawei_smartax`) y ZTE C320 (`zte_zxros`). H
 | Lenguaje | Python 3.15, también en el simulador; gestionado con `uv` |
 | API | FastAPI, Pydantic v2, `pydantic-settings` |
 | Datos | PostgreSQL, SQLAlchemy 2 asíncrono con `asyncpg`, Alembic; `psycopg` solo porque Procrastinate lo exige |
+| Seguridad | PyJWT para los tokens; Argon2id de `cryptography` para las contraseñas |
 | Trabajos | Procrastinate (cola sobre PostgreSQL, con bloqueo por clave; evita añadir Redis) |
 | OLT | Netmiko 4.8+, TextFSM con plantillas propias |
 | Calidad | `ruff`, `mypy --strict`, `pytest` |
@@ -31,6 +32,7 @@ No agregues otra dependencia de ejecución sin explicar por qué no basta lo ant
 ```bash
 uv sync                                         # instalar dependencias
 uv run alembic upgrade heads                    # migraciones: las propias y las de Procrastinate
+uv run python -m olt_api.create_admin NOMBRE    # crea o recupera un administrador
 uv run fastapi dev src/olt_api/main.py          # API en :8000, documentación en /docs
 uv run python -m olt_api.worker                 # worker que habla con las OLTs
 uv run ruff check --fix . && uv run ruff format .
@@ -126,10 +128,15 @@ Comportamientos de Huawei SmartAX, tomados de las fuentes de `tests/fixtures/hua
 | `POST /onus/{id}/signal-readings` | Medir potencia óptica (202) |
 | `POST /onus` · `DELETE /onus/{id}` | Alta y baja, con `dry_run` (202) |
 | `GET /jobs/{id}` · `GET /audit-events` | Seguimiento y auditoría |
+| `POST /auth/token` | Inicio de sesión (formulario OAuth2) |
+| `GET /users/me` · `PUT /users/me/password` | Cuenta propia |
+| `GET, POST /users` · `GET, PATCH /users/{id}` | Usuarios; se desactivan, no se borran |
 
 ## Seguridad
 
-- JWT de corta duración y roles `viewer` (lee), `operator` (alta y baja de ONUs) y `admin` (OLTs, usuarios, `write_enabled`). Toda ruta declara su rol; solo `/health` y el login son públicos.
+- JWT de corta duración y roles `viewer` (lee lo guardado), `operator` (sincroniza, mide señal, alta y baja de ONUs) y `admin` (OLTs, usuarios, auditoría, `write_enabled`). Toda ruta declara su rol con `ViewerDep`, `OperatorDep` o `AdminDep`; solo `/health`, el login y la documentación son públicos.
+- El token no lleva el rol: la cuenta se relee en cada petición, así que desactivarla o cambiar su rol vale de inmediato.
+- Toda acción que cambia datos o abre una sesión con la OLT llama a `audit.record` en la misma transacción. Los `details` nunca llevan contraseñas. Los eventos de un trabajo quedan `pending` hasta que `finish_job` les pone el resultado y los comandos.
 - Credenciales de OLT cifradas en la base con una clave que viene del entorno. Nunca salen en una respuesta, ni enmascaradas.
 - Configuración por variables `OLT_API_*`, con `.env` ignorado por git y `.env.example` al día.
 - SSH por defecto. Telnet solo si se activa en esa OLT. En producción, `ssh_strict=True` con claves de host conocidas.

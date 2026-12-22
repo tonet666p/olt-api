@@ -3,8 +3,8 @@
 import asyncio
 from collections.abc import Callable, Iterator
 
-import psycopg
 import pytest
+from accounts import PASSWORD, log_in
 from fake_olt import FakeOlt
 from fastapi.testclient import TestClient
 
@@ -14,9 +14,22 @@ from olt_api.main import create_app
 
 
 @pytest.fixture
-def client(settings: Settings, database: psycopg.Connection) -> Iterator[TestClient]:
-    with TestClient(create_app(settings)) as client:
+def client(settings: Settings, admin_headers: dict[str, str]) -> Iterator[TestClient]:
+    """Con la sesión de un administrador."""
+    with TestClient(create_app(settings), headers=admin_headers) as client:
         yield client
+
+
+@pytest.fixture
+def headers_for(client: TestClient) -> Callable[[str], dict[str, str]]:
+    """Crea un usuario con ese rol, y ese mismo nombre, y devuelve sus cabeceras."""
+
+    def headers_for(role: str) -> dict[str, str]:
+        user = {"username": role, "role": role, "password": PASSWORD}
+        assert client.post("/api/v1/users", json=user).status_code == 201
+        return log_in(client, role)
+
+    return headers_for
 
 
 @pytest.fixture
