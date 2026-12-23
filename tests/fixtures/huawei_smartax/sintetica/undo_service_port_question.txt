@@ -1,0 +1,4 @@
+  Warning: The operation will delete multiple or all service ports and cause interruptions of many user services.
+  It will take several minutes, and console may timeout,
+  please use command idle-timeout to set time limit
+  Are you sure to release service virtual port(s)? (y/n)[n]:

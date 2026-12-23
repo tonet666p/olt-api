@@ -1,9 +1,19 @@
 """Salida de ONUs autorizadas y sin autorizar."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+
+from olt_api.drivers.base import (
+    Description,
+    OnuService,
+    ProfileId,
+    SerialNumber,
+    TrafficTable,
+    VlanId,
+    WritePlan,
+)
 
 _SIGNAL_EXAMPLE: dict[str, JsonValue] = {
     "onu_rx_dbm": -20.0,
@@ -104,3 +114,90 @@ class UnconfiguredOnuRead(BaseModel):
     software_version: str | None
     detected_at: datetime | None
     last_synced_at: datetime
+
+
+class OnuServiceCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    vlan: VlanId = Field(description="VLAN en la red del operador.")
+    user_vlan: VlanId | None = Field(
+        default=None, description="VLAN con la que llega de la ONU. Si falta, la misma `vlan`."
+    )
+    gemport: int = Field(ge=0, le=1023, description="El que asigna el perfil de línea.")
+    upstream_traffic_table: TrafficTable | None = Field(
+        default=None, description="Tabla de la OLT que limita la subida. Si falta, no se limita."
+    )
+    downstream_traffic_table: TrafficTable | None = Field(
+        default=None, description="Tabla de la OLT que limita la bajada. Si falta, no se limita."
+    )
+
+    def to_domain(self) -> OnuService:
+        return OnuService.model_validate(
+            {**self.model_dump(), "user_vlan": self.user_vlan or self.vlan}
+        )
+
+
+class OnuCreate(BaseModel):
+    """El puerto sale de donde la OLT detectó la ONU, y la posición es la primera libre."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={
+            "example": {
+                "olt_id": 1,
+                "serial_number": "48575443A1B2C3D4",
+                "description": "cliente-prueba",
+                "line_profile_id": 10,
+                "service_profile_id": 10,
+                "services": [{"vlan": 110, "gemport": 1}],
+            }
+        },
+    )
+
+    olt_id: int
+    serial_number: SerialNumber = Field(description="Una de las ONUs detectadas sin autorizar.")
+    description: Description = Field(
+        description="Hasta 64 letras sin acento, números, espacios y `_ . , / ( ) + : -`."
+    )
+    line_profile_id: ProfileId = Field(description="Perfil de línea que ya existe en la OLT.")
+    service_profile_id: ProfileId = Field(description="Perfil de servicio que ya existe en la OLT.")
+    services: list[OnuServiceCreate] = Field(min_length=1, max_length=8)
+
+    @model_validator(mode="after")
+    def _reject_repeated_services(self) -> Self:
+        flows = {(s.gemport, s.user_vlan or s.vlan) for s in self.services}
+        if len(flows) != len(self.services):
+            raise ValueError("hay dos servicios con el mismo gemport y la misma user_vlan")
+        return self
+
+
+class WritePlanRead(BaseModel):
+    """Vista previa: no se envió nada a la OLT."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "commands": [
+                    "undo service-port port 0/3/9 ont 5",
+                    "interface gpon 0/3",
+                    "ont delete 9 5",
+                    "quit",
+                    "save",
+                ],
+                "rollback": None,
+            }
+        }
+    )
+
+    commands: list[str] = Field(
+        description="En orden. El último guarda la configuración y solo se envía tras verificar."
+    )
+    rollback: list[str] | None = Field(
+        description="Lo que se enviaría si algo falla. En una baja es nulo: se repone la "
+        "configuración que la OLT tenga en ese momento."
+    )
+
+    @classmethod
+    def from_plan(cls, plan: WritePlan) -> Self:
+        rollback = None if plan.rollback is None else list(plan.rollback)
+        return cls(commands=[*plan.commands, plan.save], rollback=rollback)

@@ -3,12 +3,24 @@
 Nada de aquí depende de una marca: los servicios trabajan solo con estos tipos.
 """
 
+from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 from typing import Annotated, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 SerialNumber = Annotated[str, StringConstraints(pattern=r"^[0-9A-F]{16}$")]
+# Lista blanca: comillas, «?», saltos de línea y caracteres de control permitirían
+# inyectar comandos. Los acentos quedan fuera porque la OLT no los garantiza.
+Description = Annotated[
+    str, StringConstraints(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9 _.,/()+:-]+$")
+]
+ProfileId = Annotated[int, Field(ge=0, le=8192)]
+VlanId = Annotated[int, Field(ge=1, le=4093)]
+TrafficTable = Annotated[int, Field(ge=0, le=1023)]
+
+# Recibe cada comando de escritura antes de enviarlo, con ``None``, y luego con su respuesta.
+type WriteRecorder = Callable[[str, str | None], None]
 
 
 class OltError(Exception):
@@ -120,6 +132,61 @@ class OnuSignal(DomainModel):
     distance_m: int | None
 
 
+class OnuService(DomainModel):
+    """Una VLAN que se entrega a la ONU."""
+
+    vlan: VlanId
+    user_vlan: VlanId
+    gemport: int = Field(ge=0, le=1023)
+    upstream_traffic_table: TrafficTable | None = None
+    downstream_traffic_table: TrafficTable | None = None
+
+
+class OnuProvision(DomainModel):
+    """Alta de una ONU en una posición libre."""
+
+    port: PonPort
+    onu_id: int = Field(ge=0, le=127)
+    serial_number: SerialNumber
+    description: Description
+    line_profile_id: ProfileId
+    service_profile_id: ProfileId
+    services: tuple[OnuService, ...] = Field(min_length=1, max_length=8)
+
+
+class OnuRemoval(DomainModel):
+    port: PonPort
+    onu_id: int = Field(ge=0)
+    serial_number: SerialNumber
+
+
+class WritePlan(DomainModel):
+    """Lo que se enviará a la OLT, en orden. ``save`` va aparte: solo tras verificar."""
+
+    commands: tuple[str, ...]
+    save: str
+    rollback: tuple[str, ...] | None = Field(
+        description="None si depende de lo que la OLT tenga configurado al ejecutar."
+    )
+
+
+class ServicePort(DomainModel):
+    """Servicio configurado en la OLT para una ONU."""
+
+    index: int
+    vlan: int
+    gemport: int
+    user_vlan: int | None = Field(description="None si no se distingue por VLAN.")
+
+
+class OnuConfig(DomainModel):
+    """Configuración actual de una ONU, como los comandos que la crean, sin contraseñas."""
+
+    commands: tuple[str, ...]
+    # Por índice, para reponer solo los que falten.
+    service_ports: dict[int, str]
+
+
 class CliSession(Protocol):
     """Sesión abierta en modo privilegiado. Devuelve texto; no interpreta errores."""
 
@@ -129,16 +196,27 @@ class CliSession(Protocol):
         """Entra en un submodo de configuración, por ejemplo el de una interfaz."""
         ...
 
+    def configure(self, command: str) -> str:
+        """Envía un comando en modo de configuración, sin salir del submodo actual.
+
+        Si la OLT pide confirmación, devuelve la pregunta y queda esperando.
+        """
+        ...
+
+    def confirm(self) -> str:
+        """Responde que sí a la pregunta que dejó ``configure``."""
+        ...
+
     def leave(self) -> None:
         """Vuelve al modo privilegiado."""
         ...
 
 
 class OltDriver(Protocol):
-    """Operaciones de solo lectura. Cualquier error es un ``OltError``.
+    """Operaciones sobre una OLT. Cualquier error es un ``OltError``.
 
     Tras un ``CommandError`` o un ``ParseError`` la sesión sigue sirviendo, salvo en
-    ``read_signals``, que puede quedar dentro de un submodo.
+    ``read_signals`` y ``apply``, que pueden quedar dentro de un submodo.
     """
 
     def read_version(self) -> OltVersion: ...
@@ -154,3 +232,19 @@ class OltDriver(Protocol):
     def read_onus(self, port: PonPort) -> list[OnuStatus]: ...
 
     def read_signals(self, port: PonPort) -> list[OnuSignal]: ...
+
+    def read_service_ports(self, port: PonPort, onu_id: int) -> list[ServicePort]: ...
+
+    def read_onu_config(self, port: PonPort, onu_id: int) -> OnuConfig: ...
+
+    def apply(self, commands: Sequence[str], record: WriteRecorder) -> None:
+        """Escribe en la OLT. Se detiene en el primer comando rechazado."""
+        ...
+
+
+class OnuPlanner(Protocol):
+    """Genera los comandos de cada escritura, sin conectarse a la OLT."""
+
+    def plan_provision(self, onu: OnuProvision) -> WritePlan: ...
+
+    def plan_removal(self, onu: OnuRemoval) -> WritePlan: ...

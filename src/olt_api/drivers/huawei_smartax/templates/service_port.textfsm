@@ -1,0 +1,22 @@
+Value INDEX (\d+)
+Value VLAN (\d+)
+Value CARD (\d+/\d+)
+Value PORT (\d+)
+Value ONU_ID (\d+)
+Value GEMPORT (\d+)
+Value FLOW (\S+)
+
+Start
+  ^\s*${INDEX}\s+${VLAN}\s+\S+\s+gpon\s+${CARD}\s*/\s*${PORT}\s+${ONU_ID}\s+${GEMPORT}\s+\S+\s+${FLOW}\s+\S+\s+\S+\s+(up|down)\s*$$ -> Record
+  ^\s*Switch-Oriented Flow List\s*$$
+  ^\s*Command is being executed
+  ^\s*INDEX\s+VLAN
+  ^\s*ID\s+ATTR
+  ^\s*-+\s*$$
+  ^\s*Total\s*: -> End
+  ^\s*$$
+  ^. -> Error
+
+End
+
+EOF

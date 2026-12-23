@@ -11,20 +11,19 @@ from olt_api.core.security import CredentialCipher
 from olt_api.db.engine import create_engine
 from olt_api.db.models import Olt
 from olt_api.drivers.base import OltDriver
-from olt_api.drivers.registry import read_olt
+from olt_api.drivers.registry import read_olt, write_olt
 from olt_api.drivers.session import ConnectionParams
 from olt_api.jobs.queue import create_queue_app
 from olt_api.jobs.tasks import CONTEXT_KEY, register_tasks
-from olt_api.services.execution import OltReader, WorkerContext
+from olt_api.services.execution import OltAccess, WorkerContext
 
 
-def create_reader(settings: Settings) -> OltReader:
+def create_access(settings: Settings) -> tuple[OltAccess, OltAccess]:
+    """Devuelve cómo leer y cómo escribir en una OLT."""
     cipher = CredentialCipher(settings.credentials_key)
 
-    def read[T](
-        olt: Olt, operation: Callable[[OltDriver], T], on_command: Callable[[str], None], /
-    ) -> T:
-        params = ConnectionParams(
+    def connection(olt: Olt) -> ConnectionParams:
+        return ConnectionParams(
             device_type=olt.platform,
             host=olt.host,
             port=olt.port,
@@ -32,18 +31,29 @@ def create_reader(settings: Settings) -> OltReader:
             password=cipher.decrypt(olt.password_encrypted),
             ssh_strict=settings.ssh_strict,
         )
-        return read_olt(params, operation, on_command)
 
-    return read
+    def read[T](
+        olt: Olt, operation: Callable[[OltDriver], T], on_command: Callable[[str], None], /
+    ) -> T:
+        return read_olt(connection(olt), operation, on_command)
+
+    def write[T](
+        olt: Olt, operation: Callable[[OltDriver], T], on_command: Callable[[str], None], /
+    ) -> T:
+        return write_olt(connection(olt), operation, on_command)
+
+    return read, write
 
 
 async def run_worker(settings: Settings, *, wait: bool = True) -> None:
     """Atiende la cola. Con ``wait=False`` termina al vaciarla."""
     configure_logging(settings.log_level)
     engine = create_engine(settings.database_url)
+    read, write = create_access(settings)
     context = WorkerContext(
         sessions=async_sessionmaker(engine, expire_on_commit=False),
-        read_olt=create_reader(settings),
+        read_olt=read,
+        write_olt=write,
     )
     app = create_queue_app(settings.database_url)
     register_tasks(app)

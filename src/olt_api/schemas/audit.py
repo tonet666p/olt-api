@@ -15,7 +15,14 @@ AuditAction = Literal[
     "olt_delete",
     "olt_sync",
     "signal_reading",
+    "onu_create",
+    "onu_delete",
 ]
+
+
+class TranscriptEntry(BaseModel):
+    command: str
+    output: str | None = Field(description="Nula si la OLT no llegó a responder.")
 
 
 class AuditEventRead(BaseModel):
@@ -40,6 +47,7 @@ class AuditEventRead(BaseModel):
                     "interface gpon 0/1",
                     "display ont optical-info 0 all",
                 ],
+                "transcript": None,
             }
         },
     )
@@ -54,8 +62,9 @@ class AuditEventRead(BaseModel):
     )
     source_ip: str | None
     action: AuditAction
-    result: Literal["pending", "succeeded", "failed"] = Field(
-        description="`pending` mientras el trabajo no termina."
+    result: Literal["pending", "succeeded", "failed", "unknown"] = Field(
+        description="`pending` mientras el trabajo no termina; `unknown` si no se sabe si la OLT "
+        "aplicó el cambio."
     )
     error_code: str | None
     olt_id: int | None = Field(description="La OLT puede ya no existir.")
@@ -65,4 +74,7 @@ class AuditEventRead(BaseModel):
     commands: list[str] | None = Field(
         description="Comandos enviados a la OLT, incluidos los reintentos. Nulo si la acción no "
         "habla con la OLT, si el trabajo no terminó o si se perdió el worker."
+    )
+    transcript: list[TranscriptEntry] | None = Field(
+        description="Respuesta de la OLT a cada comando de escritura. Nulo si no hubo ninguno."
     )

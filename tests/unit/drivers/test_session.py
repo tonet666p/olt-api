@@ -1,3 +1,4 @@
+import re
 from unittest.mock import MagicMock
 
 import pytest
@@ -15,6 +16,7 @@ from olt_api.drivers.base import (
     OltSessionError,
     OltUnreachableError,
 )
+from olt_api.drivers.registry import write_olt
 from olt_api.drivers.session import ConnectionParams, open_session, read_with_retries
 
 PARAMS = ConnectionParams(
@@ -71,6 +73,29 @@ def test_a_read_gives_up_after_two_retries(connect: MagicMock, commands: list[st
     with pytest.raises(OltUnreachableError):
         read_with_retries(PARAMS, show, commands.append)
     assert connect.call_count == 3
+
+
+def test_a_configuration_question_is_answered(connect: MagicMock, commands: list[str]) -> None:
+    question = "  Are you sure to release service virtual port(s)? (y/n)[n]:"
+    connection = connect.return_value
+    connection.send_command.return_value = question
+    with open_session(PARAMS, commands.append) as cli:
+        assert cli.configure("undo service-port port 0/1/0 ont 2") == question
+        expected = connection.send_command.call_args.kwargs["expect_string"]
+        for ending in (question, "MA5800-X7(config)#", "MA5800-X7(config-if-gpon-0/1)#"):
+            assert re.search(expected, f"salida\n{ending}")
+        # Ni a mitad de la salida ni en modo privilegiado.
+        assert not re.search(expected, "MA5800-X7(config)#undo service-port\nMA5800-X7#")
+        cli.confirm()
+    connection.config_mode.assert_called_once()
+    assert commands == ["undo service-port port 0/1/0 ont 2", "y"]
+
+
+def test_a_write_is_never_retried(connect: MagicMock, commands: list[str]) -> None:
+    connect.return_value.send_command.side_effect = ReadTimeout("lento")
+    with pytest.raises(OltUnreachableError):
+        write_olt(PARAMS, lambda driver: driver.apply(["save"], lambda *_: None), commands.append)
+    assert (connect.call_count, commands) == (1, ["save"])
 
 
 @pytest.mark.parametrize(

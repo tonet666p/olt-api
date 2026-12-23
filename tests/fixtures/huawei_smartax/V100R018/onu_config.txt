@@ -1,0 +1,28 @@
+{ <cr>||<K> }: 
+
+  Command:
+          display current-configuration ont 0/1/0 1
+[MA5800V100R018: 8300]
+#
+[gpon]
+  <gpon-0/1>
+ interface gpon 0/1
+ ont add 0 1 sn-auth "4857544300000002" omci ont-lineprofile-id 1 ont-srvprofile-id 25 desc "APELLIDO OTROS, NOMBREUNO_zone_VLAN 
+110 - PON 0 - Pro_authd_20260101" 
+ ont ipconfig 0 1 ip-index 1 pppoe vlan 100 priority 0 user-account username "clienteficticio1" password "%$%#aB(!!!!!!!!!!!!N-XyZ
+[/F`ICTICIA$d9C$=p8Y9=8,J`u#54xU9UT2d.Y=7.`'6FFG>Bny'TX3,]>-{Yk'3mUo9)f>O-4{,"9y:7$GJWrr>N3"p9;8J"H-y|<5EN#SI%$%#"
+ ont internet-config 0 1 ip-index 1
+ ont wan-config 0 1 ip-index 1 profile-id 0
+ ont policy-route-config 0 1 profile-id 0
+ ont fec 0 1 enable ont-type 2.5g/1.25g use-profile-config
+ ont port route 0 1 eth 1 enable
+ ont port route 0 1 eth 2 enable
+ ont port route 0 1 eth 3 enable
+ ont port route 0 1 eth 4 enable
+#
+[bbs-config]
+  <bbs-config>
+ service-port 201 vlan 100 gpon 0/1/0 ont 1 gemport 1 multi-service user-vlan 100 tag-transform translate inbound traffic-table 
+index 16 outbound traffic-table index 17
+#
+return

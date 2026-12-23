@@ -14,6 +14,7 @@ from olt_api.schemas.problem import FieldError, Problem
 from olt_api.services.errors import (
     AuthenticationError,
     ConflictError,
+    InvalidRequestError,
     NotFoundError,
     PermissionDeniedError,
     ServiceError,
@@ -59,6 +60,7 @@ async def _handle_api_error(_: Request, exc: ApiError) -> JSONResponse:
 _SERVICE_ERROR_STATUS: dict[type[ServiceError], HTTPStatus] = {
     NotFoundError: HTTPStatus.NOT_FOUND,
     ConflictError: HTTPStatus.CONFLICT,
+    InvalidRequestError: HTTPStatus.UNPROCESSABLE_ENTITY,
     UnavailableError: HTTPStatus.SERVICE_UNAVAILABLE,
     AuthenticationError: HTTPStatus.UNAUTHORIZED,
     PermissionDeniedError: HTTPStatus.FORBIDDEN,

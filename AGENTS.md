@@ -93,6 +93,7 @@ Comportamientos de Huawei SmartAX, tomados de las fuentes de `tests/fixtures/hua
 - En un puerto sin ONUs, `display ont info summary` responde `Failure: The ONT does not exist`. También es una lista vacía.
 - `display ont optical-info` solo existe dentro de `interface gpon`. `display ont info summary` da estado y potencia en la ONU sin entrar en configuración, pero no la potencia que recibe la OLT.
 - `display ont info summary` corta los textos largos: la descripción a 21 caracteres y la causa de caída a 25. No uses esa descripción como nombre completo del cliente.
+- `display current-configuration ont` puede partir las líneas a 130 columnas, según la sesión, e incluye la contraseña PPPoE del cliente, cifrada. El parser la oculta: no la guardes ni la muestres.
 - `display ont optical-info` omite las ONUs apagadas. Algunas en línea no informan su potencia, pero sí llega la que recibe la OLT.
 
 **Construcción de comandos** (`commands.py`): funciones puras que reciben modelos validados y devuelven `list[str]`. Los textos libres (descripción, nombre) usan lista blanca de caracteres y longitud máxima; rechaza saltos de línea, comillas, `?` y caracteres de control, porque permiten inyectar comandos.
@@ -102,10 +103,10 @@ Comportamientos de Huawei SmartAX, tomados de las fuentes de `tests/fixtures/hua
 ## Flujo de una escritura
 
 1. Validar la entrada y comprobar que la OLT tenga `write_enabled=true` (por defecto `false`).
-2. Generar comandos y rollback. Con `dry_run=true`, devolverlos y terminar.
+2. Generar comandos y rollback. Con `dry_run=true`, devolverlos y terminar. El rollback de una baja no se conoce hasta leer la OLT: el worker copia la configuración antes de borrar y, si no puede copiarla completa, aborta.
 3. Encolar el trabajo y responder `202`.
 4. En el worker: leer el estado actual, abortar si cambió lo que se asumía, aplicar, **releer para verificar** y guardar la configuración.
-5. Si falla a medias, ejecutar el rollback en una sesión nueva y registrar el resultado de ambos.
+5. Si falla a medias, ejecutar el rollback en una sesión nueva y registrar el resultado de ambos. Antes de borrar en un rollback, comprobar por serial que la posición sigue siendo de esa ONU.
 6. Auditar siempre: quién, cuándo, OLT, comandos enviados, salida y resultado.
 
 ## Contrato de la API

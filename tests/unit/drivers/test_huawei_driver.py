@@ -24,6 +24,12 @@ class FakeSession:
     def enter(self, context: str) -> str:
         return self.run(context)
 
+    def configure(self, command: str) -> str:
+        return self.run(command)
+
+    def confirm(self) -> str:
+        return self.run("y")
+
     def leave(self) -> None:
         self.sent.append("<leave>")
 
