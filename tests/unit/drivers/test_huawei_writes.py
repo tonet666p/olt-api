@@ -201,6 +201,17 @@ def test_onu_config_joins_wrapped_lines_and_hides_the_password() -> None:
     assert "ICTICIA" not in str(config)
 
 
+def test_onu_config_without_wrapped_lines() -> None:
+    """Según la terminal, la OLT puede no partir las líneas."""
+    port = PonPort(slot=5, port=13)
+    config = parsers.parse_onu_config(fixture("V100R018/onu_config_dhcp"), port, 7)
+    assert config.service_ports == {
+        418: "service-port 418 vlan 123 gpon 0/5/13 ont 7 gemport 1 multi-service user-vlan 123"
+        " tag-transform translate inbound traffic-table index 23 outbound traffic-table index 24"
+    }
+    assert len(config.commands) == 11
+
+
 def test_our_service_port_is_written_like_the_one_in_the_olt() -> None:
     service = OnuService(
         vlan=100, user_vlan=100, gemport=1, upstream_traffic_table=16, downstream_traffic_table=17

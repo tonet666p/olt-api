@@ -34,7 +34,7 @@ _ERROR = re.compile(
 # Con el modo interactivo activo, la OLT pide confirmar los parámetros y repite el
 # comando antes de responder. Netmiko lo desactiva, pero las capturas manuales lo traen.
 _PREAMBLE = re.compile(r"\A\s*(?:\{.*\}:[ \t]*\n\s*)?Command:[ \t]*\n.*\n")
-# Ancho al que parte las líneas ``display current-configuration``.
+# Ancho al que puede partir las líneas ``display current-configuration``.
 _CONFIG_WIDTH = 130
 _SECRET = re.compile(r"(\b(?:password|key|psk)\b).*", re.IGNORECASE)
 _CONFIRMATION = re.compile(r"\(y/n\)\s*\[[yn]\]\s*:\s*\Z", re.IGNORECASE)
@@ -255,7 +255,12 @@ def _join_wrapped(output: str) -> list[str]:
     previous = ""
     for line in output.splitlines():
         first_word = line.split(" ", 1)[0]
-        wrapped = bool(first_word) and len(previous) + len(first_word) > _CONFIG_WIDTH
+        # Una línea más larga que el ancho indica que esta sesión no las parte.
+        wrapped = (
+            bool(first_word)
+            and line != "#"
+            and len(previous) <= _CONFIG_WIDTH < len(previous) + len(first_word)
+        )
         if wrapped:
             lines[-1] += line
         elif not line.strip() or line.startswith(("#", "[")) or line == "return":
