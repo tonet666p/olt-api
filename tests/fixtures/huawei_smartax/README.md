@@ -2,9 +2,9 @@
 
 | Carpeta | Origen |
 |---|---|
-| `V100R018/` | Capturas de una MA5800-X7 (V100R018C00, SPH613) del 2026-12-22. Seriales, MAC y nombres son ficticios, con el mismo ancho que los reales; se conserva el prefijo de fabricante de cada serial. |
+| `V100R018/` | Capturas de una MA5800-X7 (V100R018C00, SPH613) del 2026-12-22. Seriales, MAC, nombres, usuarios y contraseñas son ficticios, con el mismo ancho que los reales; se conserva el prefijo de fabricante de cada serial. |
 | `ntc_templates/` | Copia sin cambios de las muestras de [ntc-templates](https://github.com/networktocode/ntc-templates/tree/master/tests/huawei_smartax) (Apache 2.0). Son salidas reales anonimizadas, sin modelo ni firmware indicados; la de versión es de una MA5608T. |
-| `sintetica/` | **Escritas a mano**: autofind vacío, sin servicios, baja, confirmación y configuración de una ONU. Siguen los textos públicos enlazados abajo; falta contrastarlas con el equipo. |
+| `sintetica/` | **Escritas a mano**: autofind vacío, sin servicios, baja y confirmación. Siguen los textos públicos enlazados abajo; falta contrastarlas con el equipo. |
 
 ## De dónde sale cada comando
 
@@ -18,16 +18,15 @@ Los textos de error que reconoce `find_error` salen de la [lista de errores](htt
 
 ## Comandos de alta y baja
 
-**Ninguno se ha comprobado en la MA5800-X7.** Salen de fuentes públicas:
+La forma de `ont add` y `service-port`, y las lecturas `display service-port port ... ont ...` y `display current-configuration ont`, coinciden con las capturas `V100R018/onu_config.txt` y `V100R018/service_port.txt`, de una ONU que registró SmartOLT.
+
+**Falta comprobar en la MA5800-X7** la respuesta al enviar el alta, la baja y `save`. Eso sale de fuentes públicas:
 
 | Comando | Fuente |
 |---|---|
-| `ont add ... sn-auth ... omci ont-lineprofile-id ... ont-srvprofile-id ... desc`, `ont delete`, `display service-port` | [Splynx: configuración de Huawei GPON](https://wiki.splynx.com/networking/huawei/config) |
-| `service-port vlan ... gpon ... ont ... gemport ... multi-service user-vlan ...`, `display service-port port ... ont ...`, `display current-configuration ont`, `save` | [Notas de una MA5800-X17](https://blog.csdn.net/qq_24037197/article/details/147490016) |
+| `ont delete` | [Splynx: configuración de Huawei GPON](https://wiki.splynx.com/networking/huawei/config) |
+| `save` | [Notas de una MA5800-X17](https://blog.csdn.net/qq_24037197/article/details/147490016) |
 | `undo service-port port ... ont ...` y su orden antes de `ont delete` | [switcher-core](https://github.com/meklis/switcher-core/blob/master/src/Modules/HuaweiOLT/OntDelete.php) |
 | Texto de la confirmación y respuesta de `ont delete` | [Perfiles de una EA5800-X2](https://github.com/internetServiceProvider/infrastructure/blob/main/docs/profiles/README.md) |
-| `tag-transform translate inbound/outbound traffic-table index` | [ansible_create_modules](https://github.com/alterbytedev/ansible_create_modules) |
 
 `ntc_templates/ont_add.txt` y `ntc_templates/service_port.txt` se copiaron del paquete SIMNOS 3.0.1, que incluye esas muestras.
-
-Falta por capturar: la configuración de una ONU en servicio, su lista de servicios, y la respuesta real a un alta, una baja y `save`.

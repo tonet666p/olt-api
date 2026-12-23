@@ -176,31 +176,49 @@ def test_an_onu_without_services() -> None:
     assert HuaweiSmartAxDriver(session).read_service_ports(PORT, 2) == []
 
 
-def test_onu_config_joins_wrapped_lines() -> None:
-    config = parsers.parse_onu_config(fixture("sintetica/onu_config"), PORT, 2)
-    assert config.service_ports == {
-        1042: "service-port 1042 vlan 110 gpon 0/1/0 ont 2 gemport 1 multi-service"
-        " user-vlan 110 tag-transform translate",
-        1941: "service-port 1941 vlan 200 gpon 0/1/0 ont 2 gemport 2 multi-service user-vlan 200",
-    }
+def test_captured_service_ports() -> None:
+    [service] = parsers.parse_service_ports(fixture("V100R018/service_port"), PORT, 1)
+    assert service.model_dump() == {"index": 201, "vlan": 100, "gemport": 1, "user_vlan": 100}
+
+
+SERVICE_PORT = (
+    "service-port 201 vlan 100 gpon 0/1/0 ont 1 gemport 1 multi-service user-vlan 100"
+    " tag-transform translate inbound traffic-table index 16 outbound traffic-table index 17"
+)
+
+
+def test_onu_config_joins_wrapped_lines_and_hides_the_password() -> None:
+    config = parsers.parse_onu_config(fixture("V100R018/onu_config"), PORT, 1)
+    assert config.service_ports == {201: SERVICE_PORT}
     assert config.commands[:3] == (
         "interface gpon 0/1",
-        'ont add 0 2 sn-auth "4857544300000003" omci ont-lineprofile-id 10'
-        ' ont-srvprofile-id 10 desc "cliente_dos"',
-        "ont port native-vlan 0 2 eth 1 vlan 110 priority 0",
+        'ont add 0 1 sn-auth "4857544300000002" omci ont-lineprofile-id 1 ont-srvprofile-id 25'
+        ' desc "APELLIDO OTROS, NOMBREUNO_zone_VLAN 110 - PON 0 - Pro_authd_20260101"',
+        "ont ipconfig 0 1 ip-index 1 pppoe vlan 100 priority 0 user-account"
+        ' username "clienteficticio1" password ******',
     )
+    assert len(config.commands) == 12
+    assert "ICTICIA" not in str(config)
+
+
+def test_our_service_port_is_written_like_the_one_in_the_olt() -> None:
+    service = OnuService(
+        vlan=100, user_vlan=100, gemport=1, upstream_traffic_table=16, downstream_traffic_table=17
+    )
+    assert commands.add_service_port(PORT, 1, service) == SERVICE_PORT.replace(" 201", "", 1)
 
 
 @pytest.mark.parametrize(
     ("old", "new"),
     [
-        ("ont port native-vlan 0 2", "ont port native-vlan 0 3"),
-        (" ont add 0 2", " algo nuevo 0 2"),
-        ("gpon 0/1/0 ont 2 gemport 2", "gpon 0/1/0 ont 5 gemport 2"),
+        ("ont wan-config 0 1", "ont wan-config 0 3"),
+        (" ont add 0 1", " algo nuevo 0 1"),
+        ("gpon 0/1/0 ont 1 gemport 1", "gpon 0/1/0 ont 5 gemport 1"),
+        ("#\nreturn", "cortado\nreturn"),
     ],
 )
 def test_onu_config_that_is_not_fully_understood_is_an_error(old: str, new: str) -> None:
-    output = fixture("sintetica/onu_config")
+    output = fixture("V100R018/onu_config")
     assert old in output
     with pytest.raises(ParseError):
-        parsers.parse_onu_config(output.replace(old, new), PORT, 2)
+        parsers.parse_onu_config(output.replace(old, new), PORT, 1)

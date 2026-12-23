@@ -34,6 +34,9 @@ _ERROR = re.compile(
 # Con el modo interactivo activo, la OLT pide confirmar los parámetros y repite el
 # comando antes de responder. Netmiko lo desactiva, pero las capturas manuales lo traen.
 _PREAMBLE = re.compile(r"\A\s*(?:\{.*\}:[ \t]*\n\s*)?Command:[ \t]*\n.*\n")
+# Ancho al que parte las líneas ``display current-configuration``.
+_CONFIG_WIDTH = 130
+_SECRET = re.compile(r"(\b(?:password|key|psk)\b).*", re.IGNORECASE)
 _CONFIRMATION = re.compile(r"\(y/n\)\s*\[[yn]\]\s*:\s*\Z", re.IGNORECASE)
 _ONU_CHANGE = re.compile(
     r"Number of ONTs that can be (?:added|deleted)\s*:\s*\d+,\s*success\s*:\s*1\b"
@@ -241,20 +244,37 @@ def parse_service_ports(output: str, port: PonPort, onu_id: int) -> list[Service
         return services
 
 
+def _join_wrapped(output: str) -> list[str]:
+    """Une las líneas que la OLT parte al ancho de la pantalla.
+
+    Corta entre palabras, o en medio de una que no cabe. Los comandos empiezan con espacio y
+    las continuaciones no, pero estas pueden parecer un separador: una contraseña cifrada
+    puede seguir con «#» o «[».
+    """
+    lines = [""]
+    previous = ""
+    for line in output.splitlines():
+        first_word = line.split(" ", 1)[0]
+        wrapped = bool(first_word) and len(previous) + len(first_word) > _CONFIG_WIDTH
+        if wrapped:
+            lines[-1] += line
+        elif not line.strip() or line.startswith(("#", "[")) or line == "return":
+            lines.append("")
+        elif line.startswith(" ") or not lines[-1]:
+            lines.append(line)
+        else:
+            raise ValueError("continuación inesperada")
+        previous = line
+    return lines
+
+
 def parse_onu_config(output: str, port: PonPort, onu_id: int) -> OnuConfig:
     """Lee los comandos que crean la ONU. Falla ante cualquier línea que no se reconozca.
 
-    La OLT parte las líneas largas: un comando empieza con espacio y su continuación no.
+    Las contraseñas se ocultan: esos comandos sirven para consultar, no para reenviarlos.
     """
     with _parsing("la configuración de la ONU", output):
-        lines: list[str] = []
-        for line in _PREAMBLE.sub("", output).splitlines():
-            if not line.strip() or line.startswith(("#", "[", "return")):
-                lines.append("")
-            elif line.startswith(" ") or not lines or not lines[-1]:
-                lines.append(line)
-            else:
-                lines[-1] += line
+        lines = _join_wrapped(_PREAMBLE.sub("", output))
         position = re.escape(f"{port.port} {onu_id}")
         onu = re.compile(rf"ont [a-z][a-z0-9-]*(?: [a-z][a-z0-9-]*)* {position}(?: [ -~]+)?")
         service = re.compile(rf"service-port (\d+) vlan \d+ gpon {port} ont {onu_id} [\w ./-]+")
@@ -264,7 +284,7 @@ def parse_onu_config(output: str, port: PonPort, onu_id: int) -> OnuConfig:
             if match := service.fullmatch(command):
                 service_ports[int(match[1])] = command
             elif onu.fullmatch(command) or command == f"interface gpon {port.frame}/{port.slot}":
-                commands.append(command)
+                commands.append(_SECRET.sub(r"\1 ******", command))
             elif command and not command.startswith("<"):
                 raise ValueError("línea de configuración desconocida")
         if not any(command.startswith("ont add ") for command in commands):

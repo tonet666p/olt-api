@@ -180,7 +180,7 @@ class ServicePort(DomainModel):
 
 
 class OnuConfig(DomainModel):
-    """Configuración actual de una ONU, como los comandos que la crean."""
+    """Configuración actual de una ONU, como los comandos que la crean, sin contraseñas."""
 
     commands: tuple[str, ...]
     # Por índice, para reponer solo los que falten.

@@ -84,3 +84,9 @@ def test_a_rejected_write_stops(driver: HuaweiSmartAxDriver) -> None:
     with pytest.raises(CommandError):
         driver.apply(["ont delete 0 99", "save"], lambda command, _: sent.append(command))
     assert set(sent) == {"ont delete 0 99"}
+
+
+def test_backup_of_a_captured_onu(driver: HuaweiSmartAxDriver) -> None:
+    config = driver.read_onu_config(PORT, 1)
+    assert set(config.service_ports) == {s.index for s in driver.read_service_ports(PORT, 1)}
+    assert len(config.commands) == 12
