@@ -63,8 +63,11 @@ class FakeOlt:
         self.connection_error: Exception | None = None
         self.sessions = 0
 
-    def __call__[T](self, olt: Olt, operation: Callable[[OltDriver], T], /) -> T:
+    def __call__[T](
+        self, olt: Olt, operation: Callable[[OltDriver], T], on_command: Callable[[str], None], /
+    ) -> T:
         self.sessions += 1
+        on_command("display version")
         if self.connection_error:
             raise self.connection_error
         return operation(self)

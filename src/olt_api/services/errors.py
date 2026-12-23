@@ -1,5 +1,7 @@
 """Errores de negocio. La API los traduce a su código HTTP."""
 
+from datetime import timedelta
+
 
 class ServiceError(Exception):
     def __init__(self, code: str, detail: str) -> None:
@@ -15,6 +17,18 @@ class ConflictError(ServiceError): ...
 
 
 class UnavailableError(ServiceError): ...
+
+
+class AuthenticationError(ServiceError): ...
+
+
+class PermissionDeniedError(ServiceError): ...
+
+
+class TooManyAttemptsError(ServiceError):
+    def __init__(self, code: str, detail: str, retry_after: timedelta) -> None:
+        super().__init__(code, detail)
+        self.retry_after = retry_after
 
 
 class JobError(ServiceError):

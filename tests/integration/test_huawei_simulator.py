@@ -24,7 +24,7 @@ def driver() -> Iterator[HuaweiSmartAxDriver]:
         read_timeout=10,
         ssh_strict=False,
     )
-    with open_session(params) as session:
+    with open_session(params, lambda _: None) as session:
         yield HuaweiSmartAxDriver(session)
 
 

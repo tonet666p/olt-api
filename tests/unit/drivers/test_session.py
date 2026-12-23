@@ -30,6 +30,11 @@ def connect(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     return mock
 
 
+@pytest.fixture
+def commands() -> list[str]:
+    return []
+
+
 def show(cli: CliSession) -> str:
     return cli.run("display version")
 
@@ -38,10 +43,12 @@ def test_password_is_not_shown() -> None:
     assert "secreta" not in repr(PARAMS)
 
 
-def test_session_is_privileged_verifies_the_host_key_and_closes(connect: MagicMock) -> None:
+def test_session_is_privileged_verifies_the_host_key_and_closes(
+    connect: MagicMock, commands: list[str]
+) -> None:
     connection = connect.return_value
     connection.send_command.return_value = "salida"
-    with open_session(PARAMS) as cli:
+    with open_session(PARAMS, commands.append) as cli:
         assert show(cli) == "salida"
         connection.disconnect.assert_not_called()
     connection.enable.assert_called_once()
@@ -50,17 +57,19 @@ def test_session_is_privileged_verifies_the_host_key_and_closes(connect: MagicMo
     assert connect.call_args.kwargs["system_host_keys"] is True
 
 
-def test_a_read_is_retried_in_a_new_session(connect: MagicMock) -> None:
+def test_a_read_is_retried_in_a_new_session(connect: MagicMock, commands: list[str]) -> None:
     connect.return_value.send_command.side_effect = [ReadTimeout("lento"), "salida"]
-    assert read_with_retries(PARAMS, show) == "salida"
+    assert read_with_retries(PARAMS, show, commands.append) == "salida"
     assert connect.call_count == 2
     assert connect.return_value.disconnect.call_count == 2
+    # El que falló también se envió.
+    assert commands == ["display version"] * 2
 
 
-def test_a_read_gives_up_after_two_retries(connect: MagicMock) -> None:
+def test_a_read_gives_up_after_two_retries(connect: MagicMock, commands: list[str]) -> None:
     connect.side_effect = NetmikoTimeoutException("sin respuesta")
     with pytest.raises(OltUnreachableError):
-        read_with_retries(PARAMS, show)
+        read_with_retries(PARAMS, show, commands.append)
     assert connect.call_count == 3
 
 
@@ -76,9 +85,9 @@ def test_a_read_gives_up_after_two_retries(connect: MagicMock) -> None:
     ],
 )
 def test_other_failures_are_not_retried(
-    connect: MagicMock, raised: Exception, expected: type[Exception]
+    connect: MagicMock, commands: list[str], raised: Exception, expected: type[Exception]
 ) -> None:
     connect.side_effect = raised
     with pytest.raises(expected):
-        read_with_retries(PARAMS, show)
+        read_with_retries(PARAMS, show, commands.append)
     assert connect.call_count == 1

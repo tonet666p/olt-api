@@ -6,11 +6,14 @@ from fastapi import APIRouter, Response
 
 from olt_api.api.dependencies import (
     JOB_LOCATION,
+    AdminDep,
     CipherDep,
     Limit,
     Offset,
+    OperatorDep,
     QueueDep,
     SessionDep,
+    ViewerDep,
     problems,
     set_job_location,
 )
@@ -25,7 +28,9 @@ router = APIRouter(prefix="/olts", tags=["olts"])
 
 
 @router.get("", operation_id="list_olts", summary="Listar OLTs")
-async def list_olts(session: SessionDep, limit: Limit = 50, offset: Offset = 0) -> Page[OltRead]:
+async def list_olts(
+    _: ViewerDep, session: SessionDep, limit: Limit = 50, offset: Offset = 0
+) -> Page[OltRead]:
     items, total = await repositories.list_olts(session, limit, offset)
     return Page(
         items=[OltRead.model_validate(olt) for olt in items],
@@ -43,10 +48,14 @@ async def list_olts(session: SessionDep, limit: Limit = 50, offset: Offset = 0) 
     responses=problems({409: "olt_name_taken` u `olt_address_taken"}),
 )
 async def create_olt(
-    data: OltCreate, session: SessionDep, cipher: CipherDep, response: Response
+    data: OltCreate,
+    current: AdminDep,
+    session: SessionDep,
+    cipher: CipherDep,
+    response: Response,
 ) -> OltRead:
     """Solo la guarda: no se conecta al equipo hasta que se pida una sincronización."""
-    olt = await olts.create_olt(session, cipher, data)
+    olt = await olts.create_olt(session, cipher, current.actor, data)
     response.headers["Location"] = f"/api/v1/olts/{olt.id}"
     return OltRead.model_validate(olt)
 
@@ -57,7 +66,7 @@ async def create_olt(
     summary="Ver una OLT",
     responses=problems({404: "olt_not_found"}),
 )
-async def get_olt(olt_id: int, session: SessionDep) -> OltRead:
+async def get_olt(olt_id: int, _: ViewerDep, session: SessionDep) -> OltRead:
     return OltRead.model_validate(await olts.get_olt(session, olt_id))
 
 
@@ -68,9 +77,10 @@ async def get_olt(olt_id: int, session: SessionDep) -> OltRead:
     responses=problems({404: "olt_not_found", 409: "olt_name_taken` u `olt_address_taken"}),
 )
 async def update_olt(
-    olt_id: int, data: OltUpdate, session: SessionDep, cipher: CipherDep
+    olt_id: int, data: OltUpdate, current: AdminDep, session: SessionDep, cipher: CipherDep
 ) -> OltRead:
-    return OltRead.model_validate(await olts.update_olt(session, cipher, olt_id, data))
+    olt = await olts.update_olt(session, cipher, current.actor, olt_id, data)
+    return OltRead.model_validate(olt)
 
 
 @router.delete(
@@ -80,9 +90,9 @@ async def update_olt(
     status_code=HTTPStatus.NO_CONTENT,
     responses=problems({404: "olt_not_found", 409: "olt_has_active_jobs"}),
 )
-async def delete_olt(olt_id: int, session: SessionDep) -> None:
+async def delete_olt(olt_id: int, current: AdminDep, session: SessionDep) -> None:
     """Borra también sus ONUs y trabajos guardados. No cambia nada en el equipo."""
-    await olts.delete_olt(session, olt_id)
+    await olts.delete_olt(session, current.actor, olt_id)
 
 
 @router.post(
@@ -93,10 +103,10 @@ async def delete_olt(olt_id: int, session: SessionDep) -> None:
     responses={202: JOB_LOCATION, **problems({404: "olt_not_found", 503: "queue_unavailable"})},
 )
 async def sync_olt(
-    olt_id: int, session: SessionDep, queue: QueueDep, response: Response
+    olt_id: int, current: OperatorDep, session: SessionDep, queue: QueueDep, response: Response
 ) -> JobRead:
     """Si ya hay una sincronización en espera, devuelve esa."""
-    job = await jobs.request_job(session, queue, olt_id=olt_id, kind="sync_olt")
+    job = await jobs.request_job(session, queue, current.actor, olt_id=olt_id, kind="sync_olt")
     set_job_location(response, job)
     return JobRead.model_validate(job)
 
@@ -108,7 +118,7 @@ async def sync_olt(
     responses=problems({404: "olt_not_found"}),
 )
 async def list_unconfigured_onus(
-    olt_id: int, session: SessionDep, limit: Limit = 50, offset: Offset = 0
+    olt_id: int, _: ViewerDep, session: SessionDep, limit: Limit = 50, offset: Offset = 0
 ) -> Page[UnconfiguredOnuRead]:
     """Las que había en la última sincronización."""
     await olts.get_olt(session, olt_id)

@@ -21,7 +21,9 @@ from olt_api.services.execution import OltReader, WorkerContext
 def create_reader(settings: Settings) -> OltReader:
     cipher = CredentialCipher(settings.credentials_key)
 
-    def read[T](olt: Olt, operation: Callable[[OltDriver], T], /) -> T:
+    def read[T](
+        olt: Olt, operation: Callable[[OltDriver], T], on_command: Callable[[str], None], /
+    ) -> T:
         params = ConnectionParams(
             device_type=olt.platform,
             host=olt.host,
@@ -30,7 +32,7 @@ def create_reader(settings: Settings) -> OltReader:
             password=cipher.decrypt(olt.password_encrypted),
             ssh_strict=settings.ssh_strict,
         )
-        return read_olt(params, operation)
+        return read_olt(params, operation, on_command)
 
     return read
 

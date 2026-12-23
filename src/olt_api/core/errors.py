@@ -1,6 +1,7 @@
 """Errores de la API en ``application/problem+json`` con un ``code`` estable."""
 
 import logging
+import math
 from collections.abc import Mapping
 from http import HTTPStatus
 
@@ -11,9 +12,12 @@ from starlette.exceptions import HTTPException
 
 from olt_api.schemas.problem import FieldError, Problem
 from olt_api.services.errors import (
+    AuthenticationError,
     ConflictError,
     NotFoundError,
+    PermissionDeniedError,
     ServiceError,
+    TooManyAttemptsError,
     UnavailableError,
 )
 
@@ -56,11 +60,19 @@ _SERVICE_ERROR_STATUS: dict[type[ServiceError], HTTPStatus] = {
     NotFoundError: HTTPStatus.NOT_FOUND,
     ConflictError: HTTPStatus.CONFLICT,
     UnavailableError: HTTPStatus.SERVICE_UNAVAILABLE,
+    AuthenticationError: HTTPStatus.UNAUTHORIZED,
+    PermissionDeniedError: HTTPStatus.FORBIDDEN,
+    TooManyAttemptsError: HTTPStatus.TOO_MANY_REQUESTS,
 }
 
 
 async def _handle_service_error(_: Request, exc: ServiceError) -> JSONResponse:
-    return _problem(_SERVICE_ERROR_STATUS[type(exc)], exc.code, exc.detail)
+    headers = {}
+    if isinstance(exc, AuthenticationError):
+        headers["WWW-Authenticate"] = "Bearer"
+    if isinstance(exc, TooManyAttemptsError):
+        headers["Retry-After"] = str(math.ceil(exc.retry_after.total_seconds()))
+    return _problem(_SERVICE_ERROR_STATUS[type(exc)], exc.code, exc.detail, headers=headers)
 
 
 async def _handle_http_exception(_: Request, exc: HTTPException) -> JSONResponse:

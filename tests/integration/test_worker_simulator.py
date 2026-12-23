@@ -19,8 +19,8 @@ def lab(settings: Settings) -> Settings:
 
 
 @pytest.fixture
-def client(lab: Settings, database: object) -> Iterator[TestClient]:
-    with TestClient(create_app(lab)) as client:
+def client(lab: Settings, admin_headers: dict[str, str]) -> Iterator[TestClient]:
+    with TestClient(create_app(lab), headers=admin_headers) as client:
         yield client
 
 
@@ -55,3 +55,12 @@ def test_sync_and_measure_a_simulated_olt(client: TestClient, lab: Settings) -> 
     asyncio.run(run_worker(lab, wait=False))
     assert client.get(reading.headers["location"]).json()["status"] == "succeeded"
     assert client.get(onu_url).json()["signal"]["olt_rx_dbm"] == -30.0
+
+    page = client.get("/api/v1/audit-events", params={"action": "signal_reading"}).json()
+    assert [event["commands"] for event in page["items"]] == [
+        [
+            "display ont info summary 0/1/0",
+            "interface gpon 0/1",
+            "display ont optical-info 0 all",
+        ]
+    ]

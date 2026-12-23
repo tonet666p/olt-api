@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     database_url: SecretStr
     # Clave Fernet que cifra las contraseñas de las OLTs. Si se pierde, hay que volver a cargarlas.
     credentials_key: SecretStr
+    # Firma los tokens de sesión. Al cambiarla, todos tienen que volver a iniciar sesión.
+    jwt_key: SecretStr = Field(min_length=32)
+    # Cuánto dura un inicio de sesión.
+    access_token_minutes: int = Field(default=60, ge=1, le=24 * 60)
     # Exige que la clave SSH de cada OLT esté en known_hosts. Solo se desactiva en el laboratorio.
     ssh_strict: bool = True
     # OLTs distintas que el worker atiende a la vez; en cada una hay siempre una sola sesión.

@@ -14,6 +14,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
     text,
+    true,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -21,6 +22,19 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 JobKind = Literal["sync_olt", "measure_signal"]
 JobStatus = Literal["queued", "running", "succeeded", "failed", "unknown"]
 RunState = Literal["online", "offline"]
+Role = Literal["viewer", "operator", "admin"]
+AuditAction = Literal[
+    "login",
+    "password_change",
+    "user_create",
+    "user_update",
+    "olt_create",
+    "olt_update",
+    "olt_delete",
+    "olt_sync",
+    "signal_reading",
+]
+AuditResult = Literal["pending", "succeeded", "failed"]
 
 
 class Base(DeclarativeBase):
@@ -38,6 +52,9 @@ class Base(DeclarativeBase):
         JobKind: String(30),
         JobStatus: String(20),
         RunState: String(10),
+        Role: String(20),
+        AuditAction: String(30),
+        AuditResult: String(20),
     }
 
 
@@ -160,3 +177,54 @@ class Job(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     started_at: Mapped[datetime | None]
     finished_at: Mapped[datetime | None]
+
+
+class User(Base):
+    """Cuenta de la API. Se desactiva en lugar de borrarse, para conservar su historial."""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    username: Mapped[str] = mapped_column(unique=True)
+    password_hash: Mapped[str]
+    role: Mapped[Role]
+    is_active: Mapped[bool] = mapped_column(server_default=true())
+    # Va dentro de cada token: al aumentarla, los emitidos antes dejan de valer.
+    token_version: Mapped[int] = mapped_column(server_default="0")
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class AuditEvent(Base):
+    """Quién hizo qué. Sobrevive a la OLT y al trabajo que menciona, así que no los referencia."""
+
+    __tablename__ = "audit_events"
+    __table_args__ = (
+        Index(None, "user_id", "id"),
+        Index(None, "olt_id", "id"),
+        Index(None, "job_id"),
+        # Para contar los intentos fallidos de contraseña en cada inicio de sesión.
+        Index(
+            "ix_audit_events_failed_passwords",
+            "username",
+            "source_ip",
+            "created_at",
+            postgresql_where=text("result = 'failed' AND action IN ('login', 'password_change')"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    # Vacío si el usuario no existe o si se actuó desde la consola del servidor.
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    # El nombre que se escribió, exista o no. Vacío desde la consola del servidor.
+    username: Mapped[str | None]
+    source_ip: Mapped[str | None]
+    action: Mapped[AuditAction]
+    result: Mapped[AuditResult]
+    error_code: Mapped[str | None]
+    olt_id: Mapped[int | None]
+    onu_id: Mapped[int | None]
+    job_id: Mapped[int | None]
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    # Los que envió el worker. Nulo si la acción no habla con la OLT o no terminó.
+    commands: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))

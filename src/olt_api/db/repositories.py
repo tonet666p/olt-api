@@ -8,7 +8,18 @@ from sqlalchemy import Select, delete, func, insert, or_, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from olt_api.db.models import Job, JobKind, Olt, Onu, OnuSignalReading, RunState, UnconfiguredOnu
+from olt_api.db.models import (
+    AuditAction,
+    AuditEvent,
+    Job,
+    JobKind,
+    Olt,
+    Onu,
+    OnuSignalReading,
+    RunState,
+    UnconfiguredOnu,
+    User,
+)
 from olt_api.drivers import base
 
 
@@ -186,13 +197,16 @@ async def create_job(
 async def find_queued_job(
     session: AsyncSession, olt_id: int, kind: JobKind, onu_id: int | None
 ) -> Job | None:
+    """Lo bloquea: no puede empezar ni terminar hasta que se confirme la transacción."""
     return await session.scalar(
-        select(Job).where(
+        select(Job)
+        .where(
             Job.olt_id == olt_id,
             Job.kind == kind,
             Job.onu_id.is_not_distinct_from(onu_id),
             Job.status == "queued",
         )
+        .with_for_update()
     )
 
 
@@ -217,9 +231,22 @@ async def finish_job(
     *,
     error: tuple[str, str] | None = None,
     warnings: Sequence[dict[str, Any]] = (),
+    commands: Sequence[str] | None = None,
 ) -> None:
-    """Cierra el trabajo si sigue activo. ``error`` es el código y el detalle."""
+    """Cierra el trabajo si sigue activo, y con él los eventos de auditoría que lo pidieron.
+
+    ``error`` es el código y el detalle. ``commands`` es nulo si no se sabe qué se envió.
+    """
     code, detail = error or (None, None)
+    await session.execute(
+        update(AuditEvent)
+        .where(AuditEvent.job_id == job_id, AuditEvent.result == "pending")
+        .values(
+            result="failed" if error else "succeeded",
+            error_code=code,
+            commands=None if commands is None else list(commands),
+        )
+    )
     await session.execute(
         update(Job)
         .where(Job.id == job_id, Job.finished_at.is_(None))
@@ -241,3 +268,71 @@ async def list_unqueued_jobs(session: AsyncSession, older_than: timedelta) -> Se
         Job.created_at < func.now() - older_than,
     )
     return (await session.scalars(query)).all()
+
+
+# Usuarios
+
+
+async def find_user(session: AsyncSession, username: str) -> User | None:
+    return await session.scalar(select(User).where(User.username == username))
+
+
+async def list_users(session: AsyncSession, limit: int, offset: int) -> tuple[Sequence[User], int]:
+    return await _page(session, select(User).order_by(User.username), limit, offset)
+
+
+async def lock_user(session: AsyncSession, user_id: int) -> User | None:
+    query = select(User).where(User.id == user_id).with_for_update()
+    return await session.scalar(query, execution_options={"populate_existing": True})
+
+
+async def lock_active_admins(session: AsyncSession) -> Collection[int]:
+    """Bloquea a los administradores activos: dos cambios a la vez no pueden dejar cero."""
+    query = (
+        select(User).where(User.role == "admin", User.is_active).order_by(User.id).with_for_update()
+    )
+    admins = await session.scalars(query, execution_options={"populate_existing": True})
+    return {admin.id for admin in admins}
+
+
+# Auditoría
+
+
+async def list_audit_events(
+    session: AsyncSession,
+    *,
+    user_id: int | None,
+    olt_id: int | None,
+    action: AuditAction | None,
+    since: datetime | None,
+    until: datetime | None,
+    limit: int,
+    offset: int,
+) -> tuple[Sequence[AuditEvent], int]:
+    query = select(AuditEvent).order_by(AuditEvent.id.desc())
+    if user_id is not None:
+        query = query.where(AuditEvent.user_id == user_id)
+    if olt_id is not None:
+        query = query.where(AuditEvent.olt_id == olt_id)
+    if action is not None:
+        query = query.where(AuditEvent.action == action)
+    if since is not None:
+        query = query.where(AuditEvent.created_at >= since)
+    if until is not None:
+        query = query.where(AuditEvent.created_at < until)
+    return await _page(session, query, limit, offset)
+
+
+async def failed_passwords(
+    session: AsyncSession, username: str, source_ip: str | None, window: timedelta
+) -> tuple[int, timedelta]:
+    """Cuántas contraseñas fallidas hubo en ``window`` y cuánto falta para olvidar la primera."""
+    query = select(func.count(), func.min(AuditEvent.created_at), func.now()).where(
+        AuditEvent.username == username,
+        AuditEvent.source_ip.is_not_distinct_from(source_ip),
+        AuditEvent.result == "failed",
+        AuditEvent.action.in_(["login", "password_change"]),
+        AuditEvent.created_at > func.now() - window,
+    )
+    count, oldest, now = (await session.execute(query)).one()
+    return count, oldest + window - now if oldest else timedelta()

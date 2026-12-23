@@ -13,6 +13,7 @@ dependencies = [
     "procrastinate[alembic]>=3.12.0",
     "psycopg[binary]>=3.3.10",
     "pydantic-settings>=2.16",
+    "pyjwt>=2.15.1",
     "sqlalchemy[asyncio]>=2.1.10",
     "textfsm>=2.1",
 ]

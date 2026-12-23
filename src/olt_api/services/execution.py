@@ -41,9 +41,14 @@ ERROR_CODES: dict[type[OltError], str] = {
 
 
 class OltReader(Protocol):
-    """Abre una sesión con la OLT y ejecuta la lectura. Es síncrono."""
+    """Abre una sesión con la OLT y ejecuta la lectura. Es síncrono.
 
-    def __call__[T](self, olt: Olt, operation: Callable[[OltDriver], T], /) -> T: ...
+    Informa en ``on_command`` cada comando que envía.
+    """
+
+    def __call__[T](
+        self, olt: Olt, operation: Callable[[OltDriver], T], on_command: Callable[[str], None], /
+    ) -> T: ...
 
 
 @dataclass(frozen=True)
@@ -77,29 +82,34 @@ async def execute_job(context: WorkerContext, job_id: int) -> None:
         olt = await session.get_one(Olt, job.olt_id)
     log = {"job_id": job.id, "olt_id": olt.id}
     logger.info("Empieza %s", job.kind, extra=log)
+    # Se llena mientras se envían, para que la auditoría los tenga aunque el trabajo falle.
+    commands: list[str] = []
     try:
-        warnings = await _HANDLERS[job.kind](context, olt, job)
+        warnings = await _HANDLERS[job.kind](context, olt, job, commands)
     except (OltError, JobError) as exc:
         code = exc.code if isinstance(exc, JobError) else ERROR_CODES[type(exc)]
         logger.warning("Falló %s: %s", job.kind, code, extra=log)
-        await _finish(context, job_id, error=(code, str(exc)))
+        await _finish(context, job_id, commands, error=(code, str(exc)))
     except Exception:
-        await _finish(context, job_id, error=("internal_error", "Error interno."))
+        await _finish(context, job_id, commands, error=("internal_error", "Error interno."))
         raise
     else:
         logger.info("Terminó %s con %d avisos", job.kind, len(warnings), extra=log)
-        await _finish(context, job_id, warnings=warnings)
+        await _finish(context, job_id, commands, warnings=warnings)
 
 
 async def _finish(
     context: WorkerContext,
     job_id: int,
+    commands: list[str],
     *,
     error: tuple[str, str] | None = None,
     warnings: Warnings | None = None,
 ) -> None:
     async with context.sessions.begin() as session:
-        await repositories.finish_job(session, job_id, error=error, warnings=warnings or [])
+        await repositories.finish_job(
+            session, job_id, error=error, warnings=warnings or [], commands=commands
+        )
 
 
 def read_snapshot(driver: OltDriver) -> Snapshot:
@@ -133,8 +143,8 @@ def read_snapshot(driver: OltDriver) -> Snapshot:
     return snapshot
 
 
-async def _sync_olt(context: WorkerContext, olt: Olt, job: Job) -> Warnings:
-    snapshot = await asyncio.to_thread(context.read_olt, olt, read_snapshot)
+async def _sync_olt(context: WorkerContext, olt: Olt, job: Job, commands: list[str]) -> Warnings:
+    snapshot = await asyncio.to_thread(context.read_olt, olt, read_snapshot, commands.append)
     now = datetime.now(UTC)
     async with context.sessions.begin() as session:
         stored = await session.get_one(Olt, olt.id)
@@ -151,7 +161,9 @@ async def _sync_olt(context: WorkerContext, olt: Olt, job: Job) -> Warnings:
     return snapshot.warnings
 
 
-async def _measure_signal(context: WorkerContext, olt: Olt, job: Job) -> Warnings:
+async def _measure_signal(
+    context: WorkerContext, olt: Olt, job: Job, commands: list[str]
+) -> Warnings:
     async with context.sessions() as session:
         onu = await session.get(Onu, job.onu_id)
     if onu is None:
@@ -175,7 +187,7 @@ async def _measure_signal(context: WorkerContext, olt: Olt, job: Job) -> Warning
             if signal.onu_id in onus
         }
 
-    signals = await asyncio.to_thread(context.read_olt, olt, read)
+    signals = await asyncio.to_thread(context.read_olt, olt, read, commands.append)
     async with context.sessions.begin() as session:
         await repositories.save_signals(session, olt.id, signals, datetime.now(UTC))
     if serial_number not in signals:
@@ -183,7 +195,7 @@ async def _measure_signal(context: WorkerContext, olt: Olt, job: Job) -> Warning
     return []
 
 
-_HANDLERS: dict[JobKind, Callable[[WorkerContext, Olt, Job], Awaitable[Warnings]]] = {
+_HANDLERS: dict[JobKind, Callable[[WorkerContext, Olt, Job, list[str]], Awaitable[Warnings]]] = {
     "sync_olt": _sync_olt,
     "measure_signal": _measure_signal,
 }
