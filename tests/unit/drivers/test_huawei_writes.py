@@ -100,23 +100,13 @@ def test_pppoe_is_written_like_the_one_in_the_olt() -> None:
     assert commands.plan_provision(onu).commands[2:-2] == tuple(captured)
 
 
-def test_dhcp_plan() -> None:
-    onu = OnuProvision(**{**ONU, "wan": DhcpWan(vlan=110), "lan_ports": 1})
-    assert commands.configure_wan(onu) == [
-        "ont ipconfig 0 2 ip-index 1 dhcp vlan 110 priority 0",
-        "ont internet-config 0 2 ip-index 1",
-        "ont wan-config 0 2 ip-index 1 profile-id 0",
-        "ont policy-route-config 0 2 profile-id 0",
-        "ont port route 0 2 eth 1 enable",
-    ]
-
-
-def test_dhcp_config_is_read() -> None:
-    lines = [
-        ' ont add 0 1 sn-auth "4857544300000002"',
-        " ont ipconfig 0 1 ip-index 1 dhcp vlan 110 priority 0",
-    ]
-    assert parsers.parse_onu_config("\n".join(lines), PORT, 1).wan == DhcpWan(vlan=110)
+def test_dhcp_is_written_like_the_one_in_the_olt() -> None:
+    port = PonPort(slot=5, port=13)
+    wan = DhcpWan(vlan=123)
+    onu = OnuProvision(**{**ONU, "port": port, "onu_id": 7, "wan": wan, "lan_ports": 4})
+    config = parsers.parse_onu_config(fixture("V100R018/onu_config_dhcp"), port, 7)
+    assert config.wan == wan
+    assert commands.configure_wan(onu) == list(config.commands[2:-1])
 
 
 @pytest.mark.parametrize("username", ["", 'a" password "b', "a b", "a?", "a\n", "a******"])
