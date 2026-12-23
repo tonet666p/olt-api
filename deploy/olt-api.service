@@ -1,0 +1,20 @@
+[Unit]
+Description=API de gestión de OLTs
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=oltapi
+# La configuración se lee de .env en esta carpeta.
+WorkingDirectory=/opt/olt-api
+# Solo escucha en este servidor: el tráfico no va cifrado.
+ExecStart=/opt/olt-api/.venv/bin/python -m uvicorn olt_api.main:app --host 127.0.0.1 --port 8000
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -63,7 +63,7 @@ src/olt_api/
     ├── session.py     # único lugar que importa netmiko
     ├── huawei_smartax/  # commands.py, parsers.py, templates/, driver.py
     └── zte_c320/
-migrations/  tests/{unit,integration,fixtures}/  olt-sim/
+migrations/  tests/{unit,integration,fixtures}/  olt-sim/  deploy/
 ```
 
 Dependencias en un solo sentido: `api → services → drivers | db`. Una diferencia entre marcas se resuelve dentro de su driver: fuera de `drivers/` no hay `if vendor == ...`.

@@ -1,0 +1,22 @@
+[Unit]
+Description=Worker de la API de gestión de OLTs
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=oltapi
+# La configuración se lee de .env en esta carpeta, y las claves SSH de las OLTs, de
+# ~oltapi/.ssh/known_hosts.
+WorkingDirectory=/opt/olt-api
+ExecStart=/opt/olt-api/.venv/bin/python -m olt_api.worker
+Restart=on-failure
+RestartSec=5
+# Al detenerlo termina el trabajo en curso: cortar un alta la dejaría en estado "unknown".
+TimeoutStopSec=300
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
