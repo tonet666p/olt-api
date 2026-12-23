@@ -30,6 +30,8 @@ La documentación interactiva queda en <http://127.0.0.1:8000/docs>. Pulsa *Auth
 
 Al actualizar, repite `uv sync` y `alembic upgrade heads`, y reinicia la API y el worker. Si vienes de la fase 3, antes agrega `OLT_API_JWT_KEY` a tu `.env`, y después crea el administrador.
 
+Para instalarla en un servidor y hacer el piloto con una OLT real, sigue [deploy/README.md](deploy/README.md).
+
 ## Usuarios
 
 | Rol | Puede |
