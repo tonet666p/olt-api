@@ -10,6 +10,8 @@
 
 Los comandos de lectura del inventario están en las capturas de `V100R018/`: `display version`, `display board 0`, `display ont autofind all`, `display ont info summary 0/1/0`, `interface gpon 0/1` y `display ont optical-info 0 all`.
 
+`onu_config_dhcp.txt` es de otra OLT con el mismo firmware, una MA5800-X17, del 2026-12-23.
+
 `onu_summary_empty.txt` es la respuesta de un puerto sin ONUs.
 
 Falta por capturar la respuesta de un puerto con todas las ONUs apagadas y de autofind sin pendientes.

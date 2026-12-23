@@ -1,0 +1,24 @@
+{ <cr>||<K> }: 
+
+  Command:
+          display current-configuration ont 0/5/13 7
+[MA5800V100R018: 8100]
+#
+[gpon]
+  <gpon-0/5>
+ interface gpon 0/5
+ ont add 13 7 sn-auth "4857544300000063" omci ont-lineprofile-id 1 ont-srvprofile-id 1 desc "CLIENTE1" 
+ ont ipconfig 13 7 ip-index 1 dhcp vlan 123 priority 0
+ ont internet-config 13 7 ip-index 1
+ ont wan-config 13 7 ip-index 1 profile-id 0
+ ont policy-route-config 13 7 profile-id 0
+ ont port route 13 7 eth 1 enable
+ ont port route 13 7 eth 2 enable
+ ont port route 13 7 eth 3 enable
+ ont port route 13 7 eth 4 enable
+#
+[bbs-config]
+  <bbs-config>
+ service-port 418 vlan 123 gpon 0/5/13 ont 7 gemport 1 multi-service user-vlan 123 tag-transform translate inbound traffic-table index 23 outbound traffic-table index 24
+#
+return
