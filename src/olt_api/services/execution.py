@@ -9,6 +9,7 @@ from typing import Any, Protocol
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from olt_api.core.security import CredentialCipher
 from olt_api.db import repositories
 from olt_api.db.models import Job, JobKind, Olt, Onu
 from olt_api.drivers.base import (
@@ -62,6 +63,7 @@ class WorkerContext:
     read_olt: OltAccess
     # Lo intenta una sola vez.
     write_olt: OltAccess
+    cipher: CredentialCipher
 
 
 type Warnings = list[dict[str, Any]]
@@ -220,8 +222,9 @@ async def _measure_signal(context: WorkerContext, olt: Olt, job: Job, log: JobLo
 async def _create_onu(context: WorkerContext, olt: Olt, job: Job, log: JobLog) -> Warnings:
     onu = OnuProvision.model_validate(job.operation)
     plan = WritePlan.model_validate(job.plan)
+    secret = context.cipher.decrypt(job.secret_encrypted) if job.secret_encrypted else None
     write, read = _open_for_write(context, olt, log)
-    result = await asyncio.to_thread(provision_onu, write, read, onu, plan, log)
+    result = await asyncio.to_thread(provision_onu, write, read, onu, plan, log, secret)
     return await _store_write(context, olt, onu, result, log)
 
 

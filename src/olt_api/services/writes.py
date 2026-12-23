@@ -8,6 +8,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from pydantic import SecretStr
+
 from olt_api.drivers.base import (
     CommandError,
     OltDriver,
@@ -116,6 +118,10 @@ class _Provision:
         if self._find(onus) is None:
             return False
         configured = driver.read_service_ports(self.port, self._onu.onu_id)
+        if self._onu.wan is not None:
+            config = driver.read_onu_config(self.port, self._onu.onu_id)
+            if config.wan != self._onu.wan:
+                return False
         return sorted((s.vlan, s.gemport, s.user_vlan or 0) for s in configured) == sorted(
             (s.vlan, s.gemport, s.user_vlan) for s in self._onu.services
         )
@@ -130,7 +136,7 @@ class _Provision:
     def describe(self, onus: list[OnuStatus]) -> str:
         if self._find(onus) is None:
             return "La OLT no muestra la ONU registrada."
-        return "La OLT muestra la ONU registrada, pero pueden faltarle servicios."
+        return "La OLT muestra la ONU registrada, pero su configuración puede estar incompleta."
 
     def _find(self, onus: list[OnuStatus]) -> OnuStatus | None:
         return _find(onus, self._onu.serial_number, self._onu.onu_id)
@@ -184,9 +190,14 @@ class _Removal:
 
 
 def provision_onu(
-    write: Session, read: Session, onu: OnuProvision, plan: WritePlan, log: JobLog
+    write: Session,
+    read: Session,
+    onu: OnuProvision,
+    plan: WritePlan,
+    log: JobLog,
+    secret: SecretStr | None = None,
 ) -> WriteResult:
-    return _run(write, read, _Provision(onu, plan), plan, log)
+    return _run(write, read, _Provision(onu, plan), plan, log, secret)
 
 
 def remove_onu(
@@ -196,10 +207,15 @@ def remove_onu(
 
 
 def _run(
-    write: Session, read: Session, change: _Change, plan: WritePlan, log: JobLog
+    write: Session,
+    read: Session,
+    change: _Change,
+    plan: WritePlan,
+    log: JobLog,
+    secret: SecretStr | None = None,
 ) -> WriteResult:
     try:
-        return write(lambda driver: _attempt(driver, change, plan, log))
+        return write(lambda driver: _attempt(driver, change, plan, log, secret))
     except _RejectedError as exc:
         # La sesión que falló pudo quedar dentro de un submodo: se abre otra.
         return _revert(write, read, change, exc, log)
@@ -207,10 +223,12 @@ def _run(
         return _uncertain(read, change, "olt_state_unknown", f"{exc} No se sabe si se aplicó todo.")
 
 
-def _attempt(driver: OltDriver, change: _Change, plan: WritePlan, log: JobLog) -> WriteResult:
+def _attempt(
+    driver: OltDriver, change: _Change, plan: WritePlan, log: JobLog, secret: SecretStr | None
+) -> WriteResult:
     change.check(driver)
     try:
-        driver.apply(plan.commands, log.record)
+        driver.apply(plan.commands, log.record, secret)
     except CommandError as exc:
         raise _RejectedError("olt_command_rejected", str(exc)) from exc
     except OltError as exc:

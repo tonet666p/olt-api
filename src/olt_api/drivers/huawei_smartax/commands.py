@@ -3,7 +3,15 @@
 La procedencia de cada uno está en ``tests/fixtures/huawei_smartax/README.md``.
 """
 
-from olt_api.drivers.base import OnuProvision, OnuRemoval, OnuService, PonPort, WritePlan
+from olt_api.drivers.base import (
+    SECRET_PLACEHOLDER,
+    OnuProvision,
+    OnuRemoval,
+    OnuService,
+    PonPort,
+    PppoeWan,
+    WritePlan,
+)
 
 SAVE = "save"
 
@@ -49,6 +57,31 @@ def add_onu(onu: OnuProvision) -> str:
     )
 
 
+def configure_wan(onu: OnuProvision) -> list[str]:
+    """Hace que la ONU se conecte a Internet y lo reparta por sus puertos LAN.
+
+    Usa la conexión 1 y los perfiles 0, los de una ONU que registró SmartOLT.
+    """
+    if onu.wan is None:
+        return []
+    onu_position = f"{onu.port.port} {onu.onu_id}"
+    ipconfig = (
+        f"ont ipconfig {onu_position} ip-index 1 {onu.wan.mode} vlan {onu.wan.vlan} priority 0"
+    )
+    if isinstance(onu.wan, PppoeWan):
+        ipconfig += f' user-account username "{onu.wan.username}" password "{SECRET_PLACEHOLDER}"'
+    return [
+        ipconfig,
+        f"ont internet-config {onu_position} ip-index 1",
+        f"ont wan-config {onu_position} ip-index 1 profile-id 0",
+        f"ont policy-route-config {onu_position} profile-id 0",
+        *(
+            f"ont port route {onu_position} eth {port} enable"
+            for port in range(1, onu.lan_ports + 1)
+        ),
+    ]
+
+
 def delete_onu(port: PonPort, onu_id: int) -> str:
     return f"ont delete {port.port} {onu_id}"
 
@@ -76,6 +109,7 @@ def plan_provision(onu: OnuProvision) -> WritePlan:
         commands=(
             enter_gpon_interface(onu.port),
             add_onu(onu),
+            *configure_wan(onu),
             "quit",
             *(add_service_port(onu.port, onu.onu_id, service) for service in onu.services),
         ),

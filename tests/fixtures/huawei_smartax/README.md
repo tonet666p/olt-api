@@ -22,6 +22,10 @@ Los textos de error que reconoce `find_error` salen de la [lista de errores](htt
 
 La forma de `ont add` y `service-port`, y las lecturas `display service-port port ... ont ...` y `display current-configuration ont`, coinciden con las capturas `V100R018/onu_config.txt` y `V100R018/service_port.txt`, de una ONU que registró SmartOLT.
 
+Los comandos PPPoE (`ont ipconfig ... pppoe`, `internet-config`, `wan-config`, `policy-route-config`, `port route`) copian los de esa ONU. La captura trae la contraseña cifrada; que se envíe en claro sale de [un script de migración](https://github.com/jagallegos4/scritpts_migracion).
+
+Los comandos DHCP (`ont ipconfig ... dhcp vlan ... priority 0` y los mismos que siguen) copian los de `V100R018/onu_config_dhcp.txt`.
+
 **Falta comprobar en la MA5800-X7** la respuesta al enviar el alta, la baja y `save`. Eso sale de fuentes públicas:
 
 | Comando | Fuente |

@@ -175,6 +175,21 @@ hosts:
           'ont add 0 40 sn-auth "48575443A1B2C3D4" omci ont-lineprofile-id 10 ont-srvprofile-id 10 desc "cliente-prueba"':
             mode: [config]
             output: "  Number of ONTs that can be added: 1, success: 1\n  PortID :0, ONTID :40"
+          'ont ipconfig 0 40 ip-index 1 pppoe vlan 110 priority 0 user-account username "cliente1" password "clave-de-prueba"':
+            mode: [config]
+            output: ""
+          ont internet-config 0 40 ip-index 1:
+            mode: [config]
+            output: ""
+          ont wan-config 0 40 ip-index 1 profile-id 0:
+            mode: [config]
+            output: ""
+          ont policy-route-config 0 40 profile-id 0:
+            mode: [config]
+            output: ""
+          ont port route 0 40 eth 1 enable:
+            mode: [config]
+            output: ""
           service-port vlan 110 gpon 0/1/0 ont 40 gemport 1 multi-service user-vlan 110 tag-transform translate:
             mode: [config]
             output: ""

@@ -248,6 +248,7 @@ async def create_write_job(
     request: dict[str, Any] | None,
     operation: dict[str, Any],
     plan: dict[str, Any],
+    secret_encrypted: str | None = None,
 ) -> Job:
     job = Job(
         olt_id=olt_id,
@@ -258,6 +259,7 @@ async def create_write_job(
         request=request,
         operation=operation,
         plan=plan,
+        secret_encrypted=secret_encrypted,
     )
     session.add(job)
     await session.flush()
@@ -334,6 +336,7 @@ async def finish_job(
             onu_id=func.coalesce(Job.onu_id, onu_id),
             error_code=code,
             error_detail=detail,
+            secret_encrypted=None,
             warnings=list(warnings),
             finished_at=func.now(),
         )

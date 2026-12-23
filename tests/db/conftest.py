@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from olt_api import worker
 from olt_api.core.config import Settings
+from olt_api.core.security import CredentialCipher
 from olt_api.db.engine import create_engine
 from olt_api.jobs.queue import create_queue_app
 from olt_api.jobs.tasks import fail_lost_jobs
@@ -74,7 +75,8 @@ def clean_lost_jobs(settings: Settings, olt: FakeOlt) -> Callable[[], None]:
         engine = create_engine(settings.database_url)
         app = create_queue_app(settings.database_url)
         async with app.open_async():
-            await fail_lost_jobs(app, WorkerContext(async_sessionmaker(engine), olt, olt))
+            cipher = CredentialCipher(settings.credentials_key)
+            await fail_lost_jobs(app, WorkerContext(async_sessionmaker(engine), olt, olt, cipher))
         await engine.dispose()
 
     return lambda: asyncio.run(clean())

@@ -107,7 +107,8 @@ Comportamientos de Huawei SmartAX, tomados de las fuentes de `tests/fixtures/hua
 3. Encolar el trabajo y responder `202`.
 4. En el worker: leer el estado actual, abortar si cambió lo que se asumía, aplicar, **releer para verificar** y guardar la configuración.
 5. Si falla a medias, ejecutar el rollback en una sesión nueva y registrar el resultado de ambos. Antes de borrar en un rollback, comprobar por serial que la posición sigue siendo de esa ONU.
-6. Auditar siempre: quién, cuándo, OLT, comandos enviados, salida y resultado.
+6. Un secreto que va a la OLT (contraseña PPPoE) viaja aparte de los comandos, que llevan `SECRET_PLACEHOLDER`. Se guarda cifrado en el trabajo y se borra al terminar.
+7. Auditar siempre: quién, cuándo, OLT, comandos enviados, salida y resultado.
 
 ## Contrato de la API
 

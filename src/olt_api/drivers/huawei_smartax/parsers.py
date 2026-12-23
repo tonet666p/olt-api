@@ -14,12 +14,14 @@ from textfsm import TextFSM, TextFSMError
 
 from olt_api.drivers.base import (
     Board,
+    DhcpWan,
     OltVersion,
     OnuConfig,
     OnuSignal,
     OnuStatus,
     ParseError,
     PonPort,
+    PppoeWan,
     ServicePort,
     UnconfiguredOnu,
 )
@@ -283,15 +285,29 @@ def parse_onu_config(output: str, port: PonPort, onu_id: int) -> OnuConfig:
         position = re.escape(f"{port.port} {onu_id}")
         onu = re.compile(rf"ont [a-z][a-z0-9-]*(?: [a-z][a-z0-9-]*)* {position}(?: [ -~]+)?")
         service = re.compile(rf"service-port (\d+) vlan \d+ gpon {port} ont {onu_id} [\w ./-]+")
+        wan = re.compile(
+            rf"ont ipconfig {position}(?: ip-index \d+)? (?:(dhcp) vlan (\d+)\b.*"
+            r'|pppoe vlan (\d+)\b.* username "?([^" ]+)"? password .*)'
+        )
+        connection: PppoeWan | DhcpWan | None = None
         commands: list[str] = []
         service_ports: dict[int, str] = {}
         for command in (line.strip() for line in lines):
             if match := service.fullmatch(command):
                 service_ports[int(match[1])] = command
             elif onu.fullmatch(command) or command == f"interface gpon {port.frame}/{port.slot}":
+                if match := wan.fullmatch(command):
+                    if match[1]:
+                        connection = DhcpWan(vlan=int(match[2]))
+                    else:
+                        connection = PppoeWan(vlan=int(match[3]), username=match[4])
                 commands.append(_SECRET.sub(r"\1 ******", command))
             elif command and not command.startswith("<"):
                 raise ValueError("línea de configuración desconocida")
         if not any(command.startswith("ont add ") for command in commands):
             raise ValueError("falta el alta de la ONU")
-        return OnuConfig(commands=(*commands, *service_ports.values()), service_ports=service_ports)
+        return OnuConfig(
+            commands=(*commands, *service_ports.values()),
+            service_ports=service_ports,
+            wan=connection,
+        )

@@ -79,8 +79,19 @@ curl -X DELETE "$API/onus/ID?dry_run=true"    # y sin dry_run para darla de baja
 
 ```json
 {"olt_id": 1, "serial_number": "48575443A1B2C3D4", "description": "cliente-prueba",
- "line_profile_id": 10, "service_profile_id": 10, "services": [{"vlan": 110, "gemport": 1}]}
+ "line_profile_id": 10, "service_profile_id": 10, "services": [{"vlan": 110, "gemport": 1}],
+ "wan": {"mode": "pppoe", "username": "cliente1", "password": "cambiar-esto"}}
 ```
+
+`wan` configura la conexión a Internet en la propia ONU:
+
+| Conexión | `wan` |
+|---|---|
+| PPPoE | `{"mode": "pppoe", "username": "...", "password": "..."}` |
+| IPoE con DHCP | `{"mode": "dhcp"}` |
+| Puente, o configurada en el equipo | Sin `wan` |
+
+Usa la VLAN del primer servicio y reparte Internet por 4 puertos LAN; cámbialos con `vlan` y `lan_ports`. La contraseña PPPoE se guarda cifrada solo hasta que termina el trabajo, y la vista previa y la auditoría muestran `******`.
 
 El worker comprueba que la OLT siga como se esperaba, aplica los comandos, relee el puerto y solo entonces guarda la configuración. El trabajo termina así:
 

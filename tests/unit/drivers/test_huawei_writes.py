@@ -4,15 +4,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
 from olt_api.drivers.base import (
     CommandError,
+    DhcpWan,
     OnuProvision,
     OnuRemoval,
     OnuService,
     ParseError,
     PonPort,
+    PppoeWan,
 )
 from olt_api.drivers.huawei_smartax import commands, parsers
 from olt_api.drivers.huawei_smartax.driver import HuaweiSmartAxDriver
@@ -41,7 +43,7 @@ class FakeSession:
         self.outputs = outputs
         self.sent: list[str] = []
 
-    def configure(self, command: str) -> str:
+    def configure(self, command: str, secret: SecretStr | None = None) -> str:
         self.sent.append(command)
         return self.outputs.get(command, "")
 
@@ -81,6 +83,56 @@ def test_provision_plan() -> None:
     ]
     assert plan.rollback == (UNDO, "interface gpon 0/1", "ont delete 0 2", "quit")
     assert plan.save == "save"
+
+
+WAN = PppoeWan(vlan=100, username="clienteficticio1")
+
+
+def test_pppoe_is_written_like_the_one_in_the_olt() -> None:
+    onu = OnuProvision(**{**ONU, "onu_id": 1, "wan": WAN, "lan_ports": 4})
+    config = parsers.parse_onu_config(fixture("V100R018/onu_config"), PORT, 1)
+    captured = [c for c in config.commands if c.startswith(("ont ", "interface"))][2:]
+    # La OLT muestra además el FEC, que ya trae el perfil.
+    captured = [c.replace("******", '"******"') for c in captured if not c.startswith("ont fec")]
+    assert commands.configure_wan(onu) == captured
+    assert config.wan == WAN
+    # Después de registrar la ONU y antes de salir de la interfaz.
+    assert commands.plan_provision(onu).commands[2:-2] == tuple(captured)
+
+
+def test_dhcp_is_written_like_the_one_in_the_olt() -> None:
+    port = PonPort(slot=5, port=13)
+    wan = DhcpWan(vlan=123)
+    onu = OnuProvision(**{**ONU, "port": port, "onu_id": 7, "wan": wan, "lan_ports": 4})
+    config = parsers.parse_onu_config(fixture("V100R018/onu_config_dhcp"), port, 7)
+    assert config.wan == wan
+    assert commands.configure_wan(onu) == list(config.commands[2:-1])
+
+
+@pytest.mark.parametrize("username", ["", 'a" password "b', "a b", "a?", "a\n", "a******"])
+def test_unsafe_pppoe_users_are_rejected(username: str) -> None:
+    with pytest.raises(ValidationError):
+        PppoeWan(vlan=100, username=username)
+
+
+def test_the_password_is_never_recorded() -> None:
+    line = 'ont ipconfig 0 2 ip-index 1 pppoe vlan 100 password "******"'
+    secret = SecretStr("clave-pppoe")
+    answers = {
+        # La OLT repite el comando, con o sin error.
+        "eco clave-pppoe": "",
+        "eco clave-pppoe\n  Failure: motivo clave-pppoe": "Failure: motivo ******",
+        "eco clave-pppoe\n  Seguro? (y/n)[n]:": "(y/n)[n]:",
+    }
+    for answer, recorded in answers.items():
+        record: list[tuple[str, str | None]] = []
+        driver = HuaweiSmartAxDriver(FakeSession({line: answer}))
+        try:
+            driver.apply([line], lambda *entry, to=record: to.append(entry), secret)
+        except CommandError as exc:
+            assert recorded
+            assert "clave-pppoe" not in str(exc)
+        assert record == [(line, None), (line, recorded)]
 
 
 def test_removal_plan() -> None:
