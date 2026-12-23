@@ -5,11 +5,12 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from olt_api.core.security import CredentialCipher
 from olt_api.db import repositories
 from olt_api.db.models import Job, Olt, Onu, UnconfiguredOnu
 from olt_api.drivers.base import OnuProvision, OnuRemoval, PonPort, WritePlan
 from olt_api.drivers.planning import PLANNERS
-from olt_api.schemas.onus import OnuCreate
+from olt_api.schemas.onus import OnuCreate, PppoeWanCreate
 from olt_api.services.audit import Actor
 from olt_api.services.errors import ConflictError, InvalidRequestError, NotFoundError
 from olt_api.services.jobs import JobQueue, enqueue, record_request
@@ -28,6 +29,7 @@ async def preview_creation(session: AsyncSession, data: OnuCreate) -> WritePlan:
 async def request_creation(
     session: AsyncSession,
     queue: JobQueue,
+    cipher: CredentialCipher,
     actor: Actor,
     data: OnuCreate,
     idempotency_key: str | None,
@@ -35,7 +37,9 @@ async def request_creation(
     """Encola el alta. Repetir la misma petición con la misma clave devuelve el mismo trabajo."""
     if idempotency_key is None:
         raise InvalidRequestError("idempotency_key_required", "Falta la cabecera Idempotency-Key.")
+    # Pydantic oculta la contraseña al convertirla, así que ``request`` no la contiene.
     request = data.model_dump(mode="json")
+    password = data.wan.password if isinstance(data.wan, PppoeWanCreate) else None
     if await repositories.lock_olt(session, data.olt_id) is None:
         raise _olt_not_found()
     if existing := await repositories.find_job_by_key(session, actor.user_id, idempotency_key):
@@ -55,6 +59,7 @@ async def request_creation(
             request=request,
             operation=onu.model_dump(mode="json"),
             plan=plan.model_dump(mode="json"),
+            secret_encrypted=cipher.encrypt(password) if password else None,
         )
     except IntegrityError as exc:
         # La misma clave llegó a la vez para otra OLT.
@@ -139,6 +144,8 @@ async def _plan_creation(
         line_profile_id=data.line_profile_id,
         service_profile_id=data.service_profile_id,
         services=tuple(service.to_domain() for service in data.services),
+        wan=data.wan.to_domain(data.wan_vlan) if data.wan else None,
+        lan_ports=data.wan.lan_ports if data.wan else 0,
     )
     return onu, PLANNERS[olt.platform].plan_provision(onu)
 

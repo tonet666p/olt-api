@@ -7,7 +7,7 @@ from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 from typing import Annotated, Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints
 
 SerialNumber = Annotated[str, StringConstraints(pattern=r"^[0-9A-F]{16}$")]
 # Lista blanca: comillas, «?», saltos de línea y caracteres de control permitirían
@@ -17,6 +17,14 @@ Description = Annotated[
 ]
 ProfileId = Annotated[int, Field(ge=0, le=8192)]
 VlanId = Annotated[int, Field(ge=1, le=4093)]
+PppoeUsername = Annotated[
+    str, StringConstraints(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9._@+-]+$")
+]
+# ASCII visible, sin espacios ni comillas, «?» ni barra invertida.
+PPPOE_PASSWORD_PATTERN = r"^[!#-&(->@-\[\]-~]+$"  # noqa: S105
+# Ocupa el lugar de la contraseña en todo lo que se guarda o se muestra. Ningún texto libre
+# admite asteriscos, así que no puede aparecer por otro motivo.
+SECRET_PLACEHOLDER = "******"  # noqa: S105
 TrafficTable = Annotated[int, Field(ge=0, le=1023)]
 
 # Recibe cada comando de escritura antes de enviarlo, con ``None``, y luego con su respuesta.
@@ -142,6 +150,24 @@ class OnuService(DomainModel):
     downstream_traffic_table: TrafficTable | None = None
 
 
+class PppoeWan(DomainModel):
+    """La ONU se conecta con usuario. La contraseña viaja aparte: esto se guarda y se audita."""
+
+    mode: Literal["pppoe"] = "pppoe"
+    vlan: VlanId
+    username: PppoeUsername
+
+
+class DhcpWan(DomainModel):
+    """La ONU recibe su IP por DHCP (IPoE)."""
+
+    mode: Literal["dhcp"] = "dhcp"
+    vlan: VlanId
+
+
+type OnuWan = Annotated[PppoeWan | DhcpWan, Field(discriminator="mode")]
+
+
 class OnuProvision(DomainModel):
     """Alta de una ONU en una posición libre."""
 
@@ -152,6 +178,9 @@ class OnuProvision(DomainModel):
     line_profile_id: ProfileId
     service_profile_id: ProfileId
     services: tuple[OnuService, ...] = Field(min_length=1, max_length=8)
+    # Nulo si la ONU solo hace de puente o se configura por otro medio.
+    wan: OnuWan | None = None
+    lan_ports: int = Field(default=0, ge=0, le=8)
 
 
 class OnuRemoval(DomainModel):
@@ -185,6 +214,7 @@ class OnuConfig(DomainModel):
     commands: tuple[str, ...]
     # Por índice, para reponer solo los que falten.
     service_ports: dict[int, str]
+    wan: PppoeWan | DhcpWan | None = None
 
 
 class CliSession(Protocol):
@@ -196,8 +226,10 @@ class CliSession(Protocol):
         """Entra en un submodo de configuración, por ejemplo el de una interfaz."""
         ...
 
-    def configure(self, command: str) -> str:
+    def configure(self, command: str, secret: SecretStr | None = None) -> str:
         """Envía un comando en modo de configuración, sin salir del submodo actual.
+
+        ``secret`` reemplaza a ``SECRET_PLACEHOLDER`` solo al enviarlo, no en los registros.
 
         Si la OLT pide confirmación, devuelve la pregunta y queda esperando.
         """
@@ -237,8 +269,13 @@ class OltDriver(Protocol):
 
     def read_onu_config(self, port: PonPort, onu_id: int) -> OnuConfig: ...
 
-    def apply(self, commands: Sequence[str], record: WriteRecorder) -> None:
-        """Escribe en la OLT. Se detiene en el primer comando rechazado."""
+    def apply(
+        self, commands: Sequence[str], record: WriteRecorder, secret: SecretStr | None = None
+    ) -> None:
+        """Escribe en la OLT. Se detiene en el primer comando rechazado.
+
+        ``secret`` va en los comandos que llevan ``SECRET_PLACEHOLDER``. Nunca se registra.
+        """
         ...
 
 

@@ -54,6 +54,7 @@ async def run_worker(settings: Settings, *, wait: bool = True) -> None:
         sessions=async_sessionmaker(engine, expire_on_commit=False),
         read_olt=read,
         write_olt=write,
+        cipher=CredentialCipher(settings.credentials_key),
     )
     app = create_queue_app(settings.database_url)
     register_tasks(app)

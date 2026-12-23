@@ -7,6 +7,7 @@ from fastapi import APIRouter, Header, Query, Response
 
 from olt_api.api.dependencies import (
     JOB_LOCATION,
+    CipherDep,
     Limit,
     Offset,
     OperatorDep,
@@ -118,6 +119,7 @@ async def create_onu(
     current: OperatorDep,
     session: SessionDep,
     queue: QueueDep,
+    cipher: CipherDep,
     response: Response,
     dry_run: DryRun = False,
     idempotency_key: Annotated[
@@ -134,7 +136,9 @@ async def create_onu(
     if dry_run:
         response.status_code = HTTPStatus.OK
         return WritePlanRead.from_plan(await provisioning.preview_creation(session, data))
-    job = await provisioning.request_creation(session, queue, current.actor, data, idempotency_key)
+    job = await provisioning.request_creation(
+        session, queue, cipher, current.actor, data, idempotency_key
+    )
     set_job_location(response, job)
     return JobRead.model_validate(job)
 

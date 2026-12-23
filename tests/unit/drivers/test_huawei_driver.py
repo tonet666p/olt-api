@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+from pydantic import SecretStr
 
 from olt_api.drivers.base import Board, CommandError, OltDriver, ParseError, PonPort
 from olt_api.drivers.huawei_smartax import commands
@@ -24,7 +25,7 @@ class FakeSession:
     def enter(self, context: str) -> str:
         return self.run(context)
 
-    def configure(self, command: str) -> str:
+    def configure(self, command: str, secret: SecretStr | None = None) -> str:
         return self.run(command)
 
     def confirm(self) -> str:

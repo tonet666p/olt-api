@@ -1,13 +1,26 @@
 """Salida de ONUs autorizadas y sin autorizar."""
 
+import re
 from datetime import datetime
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 
 from olt_api.drivers.base import (
+    PPPOE_PASSWORD_PATTERN,
     Description,
+    DhcpWan,
     OnuService,
+    PppoeUsername,
+    PppoeWan,
     ProfileId,
     SerialNumber,
     TrafficTable,
@@ -137,6 +150,50 @@ class OnuServiceCreate(BaseModel):
         )
 
 
+class _WanCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    vlan: VlanId | None = Field(
+        default=None,
+        description="Una `user_vlan` de `services`. Si falta, la del primer servicio.",
+    )
+    lan_ports: int = Field(
+        default=4, ge=0, le=8, description="Puertos Ethernet de la ONU que reparten Internet."
+    )
+
+
+class PppoeWanCreate(_WanCreate):
+    """La ONU inicia la conexión con usuario y contraseña."""
+
+    mode: Literal["pppoe"]
+    username: PppoeUsername
+    password: SecretStr = Field(
+        min_length=1,
+        max_length=64,
+        description="Sin espacios, comillas, `?` ni barra invertida. Nunca se devuelve: la vista "
+        "previa y la auditoría muestran `******`.",
+    )
+
+    @field_validator("password")
+    @classmethod
+    def _check_password(cls, password: SecretStr) -> SecretStr:
+        if not re.fullmatch(PPPOE_PASSWORD_PATTERN, password.get_secret_value()):
+            raise ValueError("tiene caracteres que la OLT no admite")
+        return password
+
+    def to_domain(self, vlan: int) -> PppoeWan:
+        return PppoeWan(vlan=vlan, username=self.username)
+
+
+class DhcpWanCreate(_WanCreate):
+    """La ONU recibe su IP por DHCP (IPoE)."""
+
+    mode: Literal["dhcp"]
+
+    def to_domain(self, vlan: int) -> DhcpWan:
+        return DhcpWan(vlan=vlan)
+
+
 class OnuCreate(BaseModel):
     """El puerto sale de donde la OLT detectó la ONU, y la posición es la primera libre."""
 
@@ -150,6 +207,7 @@ class OnuCreate(BaseModel):
                 "line_profile_id": 10,
                 "service_profile_id": 10,
                 "services": [{"vlan": 110, "gemport": 1}],
+                "wan": {"mode": "pppoe", "username": "cliente1", "password": "cambiar-esto"},
             }
         },
     )
@@ -162,12 +220,24 @@ class OnuCreate(BaseModel):
     line_profile_id: ProfileId = Field(description="Perfil de línea que ya existe en la OLT.")
     service_profile_id: ProfileId = Field(description="Perfil de servicio que ya existe en la OLT.")
     services: list[OnuServiceCreate] = Field(min_length=1, max_length=8)
+    wan: Annotated[PppoeWanCreate | DhcpWanCreate, Field(discriminator="mode")] | None = Field(
+        default=None,
+        description="Cómo se conecta la ONU a Internet. Nulo si hace de puente o se configura "
+        "en el equipo.",
+    )
+
+    @property
+    def wan_vlan(self) -> int:
+        first = self.services[0]
+        return (self.wan and self.wan.vlan) or first.user_vlan or first.vlan
 
     @model_validator(mode="after")
-    def _reject_repeated_services(self) -> Self:
+    def _check_services(self) -> Self:
         flows = {(s.gemport, s.user_vlan or s.vlan) for s in self.services}
         if len(flows) != len(self.services):
             raise ValueError("hay dos servicios con el mismo gemport y la misma user_vlan")
+        if self.wan and self.wan_vlan not in {s.user_vlan or s.vlan for s in self.services}:
+            raise ValueError("la vlan de wan no es la user_vlan de ningún servicio")
         return self
 
 

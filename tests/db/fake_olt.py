@@ -4,9 +4,12 @@ import re
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 
+from pydantic import SecretStr
+
 from olt_api.db.models import Olt
 from olt_api.drivers.base import (
     Board,
+    DhcpWan,
     OltDriver,
     OltError,
     OltVersion,
@@ -14,6 +17,7 @@ from olt_api.drivers.base import (
     OnuSignal,
     OnuStatus,
     PonPort,
+    PppoeWan,
     ServicePort,
     UnconfiguredOnu,
     WriteRecorder,
@@ -70,6 +74,9 @@ class FakeOlt:
         # Comandos recibidos, y error al recibir el que empiece así. Con ``applied``, el
         # comando se aplica igual, como cuando se corta la conexión justo después.
         self.written: list[str] = []
+        # La última contraseña recibida, y la conexión de cada ONU.
+        self.secret: SecretStr | None = None
+        self.wans: dict[tuple[PonPort, int], PppoeWan | DhcpWan] = {}
         self.write_errors: dict[str, OltError] = {}
         self.applied = False
         self.ignored: tuple[str, ...] = ()
@@ -138,9 +145,16 @@ class FakeOlt:
             s.index: self.services[s.index][2] for s in self.read_service_ports(port, onu_id)
         }
         add = f"ont add {port.port} {onu_id} ..."
-        return OnuConfig(commands=(add, *service_ports.values()), service_ports=service_ports)
+        return OnuConfig(
+            commands=(add, *service_ports.values()),
+            service_ports=service_ports,
+            wan=self.wans.get((port, onu_id)),
+        )
 
-    def apply(self, commands: Sequence[str], record: WriteRecorder) -> None:
+    def apply(
+        self, commands: Sequence[str], record: WriteRecorder, secret: SecretStr | None = None
+    ) -> None:
+        self.secret = secret
         if not self.written:
             self.before_write()
         card = "0/0"
@@ -160,14 +174,21 @@ class FakeOlt:
 
     def _execute(self, command: str, card: str) -> None:
         words = command.split()
-        if command.startswith("ont "):
+        if command.startswith("ont ") and words[1] != "port":
             port = _port(f"{card}/{words[2]}")
             onus = self.onus[port]
             assert isinstance(onus, list)
-            if words[1] == "add":
+            if words[1] == "ipconfig":
+                vlan = int(words[8])
+                self.wans[port, int(words[3])] = (
+                    PppoeWan(vlan=vlan, username=words[13].strip('"'))
+                    if words[6] == "pppoe"
+                    else DhcpWan(vlan=vlan)
+                )
+            elif words[1] == "add":
                 serial = words[5].strip('"')
                 self.onus[port] = [*onus, make_onu(serial, int(words[3]), port=port, online=False)]
-            else:
+            elif words[1] == "delete":
                 self.onus[port] = [onu for onu in onus if onu.onu_id != int(words[3])]
         elif command.startswith("undo service-port "):
             target = (_port(words[3]), int(words[5]))

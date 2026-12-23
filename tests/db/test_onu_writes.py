@@ -138,6 +138,79 @@ def test_create(client: TestClient, olt: FakeOlt, work: Work, body: dict[str, An
     assert event["details"]["position"] == "0/1/0/1"
 
 
+PASSWORD = "clave-pppoe-1"  # noqa: S105
+PPPOE = {"mode": "pppoe", "username": "cliente1", "password": PASSWORD}
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_create_with_pppoe_never_shows_the_password(
+    client: TestClient,
+    olt: FakeOlt,
+    work: Work,
+    body: dict[str, Any],
+    database: psycopg.Connection,
+    capfd: pytest.CaptureFixture[str],
+    fails: bool,
+) -> None:
+    body["wan"] = PPPOE
+    preview = client.post("/api/v1/onus", json=body, params={"dry_run": True})
+    assert 'pppoe vlan 110 priority 0 user-account username "cliente1"' in str(preview.json())
+    response = client.post("/api/v1/onus", json=body, headers=KEY)
+    # Mientras espera, solo está cifrada.
+    stored = "SELECT secret_encrypted, jobs::text FROM jobs ORDER BY id DESC LIMIT 1"
+    row = database.execute(stored).fetchone()
+    assert row and row[0] and PASSWORD not in row[1]
+
+    if fails:
+        olt.write_errors["service-port vlan"] = CommandError("service-port", "Failure: motivo")
+    received = []
+    olt.before_write = lambda: received.append(olt.secret)
+    work()
+    assert [secret and secret.get_secret_value() for secret in received] == [PASSWORD]
+    job = client.get(response.headers["location"]).json()
+    assert job["status"] == ("failed" if fails else "succeeded")
+
+    row = database.execute(stored).fetchone()
+    assert row and row[0] is None
+    shown = f"{preview.text}{response.text}{job}{last_event(client)}{row}{capfd.readouterr()}"
+    assert PASSWORD not in shown
+    assert "******" in shown
+
+
+def test_create_with_dhcp(
+    client: TestClient, olt: FakeOlt, work: Work, body: dict[str, Any]
+) -> None:
+    job = create(client, work, {**body, "wan": {"mode": "dhcp", "lan_ports": 1}})
+    assert job["status"] == "succeeded"
+    assert "ont ipconfig 0 1 ip-index 1 dhcp vlan 110 priority 0" in olt.written
+    assert sum(command.startswith("ont port route") for command in olt.written) == 1
+
+
+def test_a_connection_that_does_not_show_up_is_rolled_back(
+    client: TestClient, olt: FakeOlt, work: Work, body: dict[str, Any]
+) -> None:
+    olt.ignored = ("ont ipconfig",)
+    job = create(client, work, {**body, "wan": {"mode": "dhcp"}})
+    assert (job["status"], job["error_code"]) == ("failed", "verification_failed")
+
+
+@pytest.mark.parametrize(
+    "wan",
+    [
+        {**PPPOE, "password": 'x" clave-pppoe-1'},
+        {**PPPOE, "password": "clave-pppoe-1\n"},
+        {**PPPOE, "vlan": 999},
+        {"mode": "pppoe", "username": "cliente1"},
+        {**PPPOE, "mode": "dhcp"},
+        {"mode": "static"},
+    ],
+)
+def test_invalid_connections(client: TestClient, body: dict[str, Any], wan: Any) -> None:
+    response = client.post("/api/v1/onus", json={**body, "wan": wan}, headers=KEY)
+    assert (response.status_code, response.json()["code"]) == (422, "validation_error")
+    assert PASSWORD not in response.text
+
+
 def test_a_double_click_creates_one_onu(
     client: TestClient, olt: FakeOlt, work: Work, body: dict[str, Any]
 ) -> None:

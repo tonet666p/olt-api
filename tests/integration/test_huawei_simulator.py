@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 
 import pytest
+from pydantic import SecretStr
 
 from olt_api.drivers.base import (
     CommandError,
@@ -10,6 +11,7 @@ from olt_api.drivers.base import (
     OnuRemoval,
     OnuService,
     PonPort,
+    PppoeWan,
 )
 from olt_api.drivers.huawei_smartax import commands
 from olt_api.drivers.huawei_smartax.driver import DEVICE_TYPE, HuaweiSmartAxDriver
@@ -65,6 +67,8 @@ def test_provision_and_removal_are_accepted(driver: HuaweiSmartAxDriver) -> None
             line_profile_id=10,
             service_profile_id=10,
             services=(OnuService(vlan=110, user_vlan=110, gemport=1),),
+            wan=PppoeWan(vlan=110, username="cliente1"),
+            lan_ports=1,
         )
     )
     removal = commands.plan_removal(OnuRemoval(port=PORT, onu_id=40, serial_number=serial))
@@ -73,6 +77,8 @@ def test_provision_and_removal_are_accepted(driver: HuaweiSmartAxDriver) -> None
         driver.apply(
             [*plan.commands, plan.save],
             lambda command, output: None if output is None else sent.append(command),
+            # El simulador solo conoce el comando con esta contraseña.
+            SecretStr("clave-de-prueba"),
         )
     assert sent == [*provision.commands, "save", *removal.commands, "save"]
     # Al terminar, la sesión sigue sirviendo para verificar.

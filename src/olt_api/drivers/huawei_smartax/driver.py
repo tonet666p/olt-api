@@ -2,7 +2,10 @@
 
 from collections.abc import Sequence
 
+from pydantic import SecretStr
+
 from olt_api.drivers.base import (
+    SECRET_PLACEHOLDER,
     Board,
     CliSession,
     CommandError,
@@ -98,10 +101,20 @@ class HuaweiSmartAxDriver:
         self._check(command, output)
         return parsers.parse_onu_config(output, port, onu_id)
 
-    def apply(self, commands: Sequence[str], record: WriteRecorder) -> None:
+    def apply(
+        self, commands: Sequence[str], record: WriteRecorder, secret: SecretStr | None = None
+    ) -> None:
         for command in commands:
             record(command, None)
-            output = self._session.configure(command)
+            if secret is not None and SECRET_PLACEHOLDER in command:
+                # La OLT puede repetir el comando en su respuesta: solo se conserva el error.
+                answer = self._session.configure(command, secret)
+                output = parsers.find_error(answer) or ""
+                if parsers.asks_confirmation(answer):
+                    output = "(y/n)[n]:"
+                output = output.replace(secret.get_secret_value(), SECRET_PLACEHOLDER)
+            else:
+                output = self._session.configure(command)
             if parsers.asks_confirmation(output):
                 # Solo se acepta la pregunta conocida: otra podría avisar de algo peor.
                 if not command.startswith("undo service-port port "):

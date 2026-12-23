@@ -7,6 +7,7 @@ from netmiko.exceptions import (
     NetmikoTimeoutException,
     ReadTimeout,
 )
+from pydantic import SecretStr
 
 from olt_api.drivers import session
 from olt_api.drivers.base import (
@@ -89,6 +90,14 @@ def test_a_configuration_question_is_answered(connect: MagicMock, commands: list
         cli.confirm()
     connection.config_mode.assert_called_once()
     assert commands == ["undo service-port port 0/1/0 ont 2", "y"]
+
+
+def test_the_secret_is_sent_but_not_logged(connect: MagicMock, commands: list[str]) -> None:
+    connect.return_value.send_command.return_value = ""
+    with open_session(PARAMS, commands.append) as cli:
+        cli.configure('password "******"', SecretStr("clave-pppoe"))
+    assert connect.return_value.send_command.call_args.args == ('password "clave-pppoe"',)
+    assert commands == ['password "******"']
 
 
 def test_a_write_is_never_retried(connect: MagicMock, commands: list[str]) -> None:

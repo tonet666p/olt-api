@@ -182,6 +182,8 @@ class Job(Base):
     # ``OnuProvision`` u ``OnuRemoval``, y el ``WritePlan`` que se generó al pedirla.
     operation: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     plan: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    # Contraseña PPPoE del alta. Se borra al terminar el trabajo.
+    secret_encrypted: Mapped[str | None]
     error_code: Mapped[str | None]
     error_detail: Mapped[str | None]
     warnings: Mapped[list[dict[str, Any]]] = mapped_column(

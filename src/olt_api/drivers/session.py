@@ -19,6 +19,7 @@ from netmiko.exceptions import (
 from pydantic import BaseModel, ConfigDict, SecretStr
 
 from olt_api.drivers.base import (
+    SECRET_PLACEHOLDER,
     CliSession,
     OltAuthenticationError,
     OltHostKeyError,
@@ -92,8 +93,10 @@ class NetmikoSession:
                 )
             )
 
-    def configure(self, command: str) -> str:
+    def configure(self, command: str, secret: SecretStr | None = None) -> str:
         self._on_command(command)
+        if secret is not None:
+            command = command.replace(SECRET_PLACEHOLDER, secret.get_secret_value())
         with _translate_errors():
             self._connection.config_mode()
             return str(
