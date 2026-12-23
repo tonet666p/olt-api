@@ -2,13 +2,14 @@
 
 from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import Select, delete, func, insert, or_, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from olt_api.db.models import (
+    WRITE_KINDS,
     AuditAction,
     AuditEvent,
     Job,
@@ -142,6 +143,32 @@ async def save_onus(
         )
 
 
+async def find_onu_by_serial(session: AsyncSession, olt_id: int, serial_number: str) -> Onu | None:
+    query = select(Onu).where(Onu.olt_id == olt_id, Onu.serial_number == serial_number)
+    return await session.scalar(query)
+
+
+async def list_onu_positions(
+    session: AsyncSession, olt_id: int, port: base.PonPort
+) -> Collection[int]:
+    """Números de ONU ocupados en un puerto."""
+    query = select(Onu.onu_id).where(
+        Onu.olt_id == olt_id,
+        Onu.frame == port.frame,
+        Onu.slot == port.slot,
+        Onu.port == port.port,
+    )
+    return set((await session.scalars(query)).all())
+
+
+async def forget_unconfigured_onu(session: AsyncSession, olt_id: int, serial_number: str) -> None:
+    await session.execute(
+        delete(UnconfiguredOnu).where(
+            UnconfiguredOnu.olt_id == olt_id, UnconfiguredOnu.serial_number == serial_number
+        )
+    )
+
+
 async def replace_unconfigured_onus(
     session: AsyncSession, olt_id: int, onus: Collection[base.UnconfiguredOnu], now: datetime
 ) -> None:
@@ -210,6 +237,47 @@ async def find_queued_job(
     )
 
 
+async def create_write_job(
+    session: AsyncSession,
+    *,
+    olt_id: int,
+    kind: JobKind,
+    onu_id: int | None,
+    requested_by: int | None,
+    idempotency_key: str | None,
+    request: dict[str, Any] | None,
+    operation: dict[str, Any],
+    plan: dict[str, Any],
+) -> Job:
+    job = Job(
+        olt_id=olt_id,
+        kind=kind,
+        onu_id=onu_id,
+        requested_by=requested_by,
+        idempotency_key=idempotency_key,
+        request=request,
+        operation=operation,
+        plan=plan,
+    )
+    session.add(job)
+    await session.flush()
+    await session.refresh(job)
+    return job
+
+
+async def find_job_by_key(session: AsyncSession, user_id: int | None, key: str) -> Job | None:
+    return await session.scalar(
+        select(Job).where(Job.requested_by == user_id, Job.idempotency_key == key)
+    )
+
+
+async def list_active_writes(session: AsyncSession, olt_id: int) -> Sequence[Job]:
+    query = select(Job).where(
+        Job.olt_id == olt_id, Job.kind.in_(WRITE_KINDS), Job.finished_at.is_(None)
+    )
+    return (await session.scalars(query)).all()
+
+
 async def has_active_jobs(session: AsyncSession, olt_id: int) -> bool:
     query = select(Job.id).where(Job.olt_id == olt_id, Job.finished_at.is_(None)).limit(1)
     return await session.scalar(query) is not None
@@ -232,26 +300,38 @@ async def finish_job(
     error: tuple[str, str] | None = None,
     warnings: Sequence[dict[str, Any]] = (),
     commands: Sequence[str] | None = None,
+    unknown: bool = False,
+    onu_id: int | None = None,
+    transcript: Sequence[dict[str, Any]] | None = None,
+    details: dict[str, Any] | None = None,
 ) -> None:
     """Cierra el trabajo si sigue activo, y con él los eventos de auditoría que lo pidieron.
 
-    ``error`` es el código y el detalle. ``commands`` es nulo si no se sabe qué se envió.
+    ``error`` es el código y el detalle; con ``unknown``, no se sabe si la OLT aplicó el cambio.
+    ``commands`` es nulo si no se sabe qué se envió. ``details`` se suma a los de la auditoría.
     """
     code, detail = error or (None, None)
+    status: Literal["succeeded", "failed", "unknown"] = "failed" if error else "succeeded"
+    if unknown:
+        status = "unknown"
     await session.execute(
         update(AuditEvent)
         .where(AuditEvent.job_id == job_id, AuditEvent.result == "pending")
         .values(
-            result="failed" if error else "succeeded",
+            result=status,
             error_code=code,
             commands=None if commands is None else list(commands),
+            transcript=None if transcript is None else list(transcript),
+            details=AuditEvent.details.concat(details or {}),
+            onu_id=func.coalesce(AuditEvent.onu_id, onu_id),
         )
     )
     await session.execute(
         update(Job)
         .where(Job.id == job_id, Job.finished_at.is_(None))
         .values(
-            status="failed" if error else "succeeded",
+            status=status,
+            onu_id=func.coalesce(Job.onu_id, onu_id),
             error_code=code,
             error_detail=detail,
             warnings=list(warnings),

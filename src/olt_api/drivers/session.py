@@ -33,6 +33,9 @@ RETRY_DELAYS = (1.0, 3.0)
 
 type CommandLog = Callable[[str], None]
 
+_CONFIG_PROMPT = r"\)#\s*$"
+_CONFIRMATION = r"\(y/n\)\s*\[[yn]\]\s*:\s*$"
+
 _HOST_KEY_ERROR = re.compile(r"not found in known_hosts|Host key for server .* does not match")
 
 
@@ -86,6 +89,31 @@ class NetmikoSession:
             return str(
                 self._connection.send_command(
                     context, expect_string=r"\)#", read_timeout=self._read_timeout
+                )
+            )
+
+    def configure(self, command: str) -> str:
+        self._on_command(command)
+        with _translate_errors():
+            self._connection.config_mode()
+            return str(
+                self._connection.send_command(
+                    command,
+                    # El prompt cambia con el submodo, y algunos comandos preguntan antes.
+                    expect_string=f"(?:{_CONFIG_PROMPT}|{_CONFIRMATION})",
+                    read_timeout=self._read_timeout,
+                )
+            )
+
+    def confirm(self) -> str:
+        self._on_command("y")
+        with _translate_errors():
+            return str(
+                self._connection.send_command(
+                    "y",
+                    expect_string=_CONFIG_PROMPT,
+                    read_timeout=self._read_timeout,
+                    cmd_verify=False,
                 )
             )
 

@@ -123,6 +123,20 @@ hosts:
           'ont add 0 sn-auth "48575443A1B2C3D4" omci ont-lineprofile-id 10 ont-srvprofile-id 10 desc "cliente-prueba"':
             mode: [config]
             output: "  Number of ONTs that can be added: 1, success: 1\n  PortID :0, ONTID :5"
+          # El alta que prueba tests/integration/test_huawei_simulator.py
+          'ont add 0 40 sn-auth "48575443A1B2C3D4" omci ont-lineprofile-id 10 ont-srvprofile-id 10 desc "cliente-prueba"':
+            mode: [config]
+            output: "  Number of ONTs that can be added: 1, success: 1\n  PortID :0, ONTID :40"
+          service-port vlan 110 gpon 0/1/0 ont 40 gemport 1 multi-service user-vlan 110 tag-transform translate:
+            mode: [config]
+            output: ""
+          # Sintéticas. La OLT real pide confirmar la primera, pero SIMNOS no sabe preguntar.
+          undo service-port port 0/1/0 ont 40:
+            mode: [config]
+            output: "  Failure: No service virtual port can be operated"
+          ont delete 0 40:
+            mode: [config]
+            output: "  Number of ONTs that can be deleted: 1, success: 1"
           save:
             mode: [enable, config]
             output: "  The data of the configuration file is being saved... done"

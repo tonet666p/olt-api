@@ -52,6 +52,9 @@ class OltUpdate(BaseModel):
     port: TcpPort | None = None
     username: Username | None = None
     password: Password | None = None
+    write_enabled: bool | None = Field(
+        default=None, description="Permite dar de alta y de baja ONUs en esta OLT."
+    )
 
     @model_validator(mode="after")
     def _reject_nulls(self) -> Self:
@@ -71,6 +74,7 @@ class OltRead(BaseModel):
                 "host": "192.0.2.10",
                 "port": 22,
                 "username": "api",
+                "write_enabled": False,
                 "product": "MA5800-X7",
                 "software_version": "MA5800V100R018C00",
                 "patch": "SPH613",
@@ -86,6 +90,7 @@ class OltRead(BaseModel):
     host: str
     port: int
     username: str
+    write_enabled: bool = Field(description="Si admite altas y bajas de ONUs.")
     product: str | None
     software_version: str | None
     patch: str | None

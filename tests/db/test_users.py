@@ -32,6 +32,8 @@ ROUTES = [
     ("PUT", "/users/me/password", "viewer"),
     ("POST", "/olts/99/sync", "operator"),
     ("POST", "/onus/99/signal-readings", "operator"),
+    ("POST", "/onus", "operator"),
+    ("DELETE", "/onus/99", "operator"),
     ("POST", "/olts", "admin"),
     ("PATCH", "/olts/99", "admin"),
     ("DELETE", "/olts/99", "admin"),

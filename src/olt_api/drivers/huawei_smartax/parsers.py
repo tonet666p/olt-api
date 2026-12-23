@@ -15,10 +15,12 @@ from textfsm import TextFSM, TextFSMError
 from olt_api.drivers.base import (
     Board,
     OltVersion,
+    OnuConfig,
     OnuSignal,
     OnuStatus,
     ParseError,
     PonPort,
+    ServicePort,
     UnconfiguredOnu,
 )
 
@@ -32,6 +34,12 @@ _ERROR = re.compile(
 # Con el modo interactivo activo, la OLT pide confirmar los parámetros y repite el
 # comando antes de responder. Netmiko lo desactiva, pero las capturas manuales lo traen.
 _PREAMBLE = re.compile(r"\A\s*(?:\{.*\}:[ \t]*\n\s*)?Command:[ \t]*\n.*\n")
+_CONFIRMATION = re.compile(r"\(y/n\)\s*\[[yn]\]\s*:\s*\Z", re.IGNORECASE)
+_ONU_CHANGE = re.compile(
+    r"Number of ONTs that can be (?:added|deleted)\s*:\s*\d+,\s*success\s*:\s*1\b"
+)
+_ONU_POSITION = re.compile(r"PortID\s*:\s*(\d+)\s*,\s*ONTID\s*:\s*(\d+)")
+_SERVICE_PORT_TOTAL = re.compile(r"^\s*Total\s*:\s*(\d+)", re.MULTILINE)
 _AUTOFIND_TOTAL = re.compile(r"The number of GPON autofind ONT is (\d+)")
 
 
@@ -39,6 +47,27 @@ def find_error(output: str) -> str | None:
     """Devuelve la línea de error de la OLT, si la hay."""
     match = _ERROR.search(output)
     return match.group().strip() if match else None
+
+
+def asks_confirmation(output: str) -> bool:
+    return _CONFIRMATION.search(output) is not None
+
+
+def find_unapplied(command: str, output: str) -> str | None:
+    """Comprueba que la OLT confirme el alta o la baja, y en la posición pedida.
+
+    Si no pudo, puede responder ``success: 0`` sin ningún mensaje de error.
+    """
+    if not command.startswith(("ont add ", "ont delete ")):
+        return None
+    if not _ONU_CHANGE.search(output):
+        return "La OLT no confirmó el cambio."
+    position = _ONU_POSITION.search(output)
+    if command.startswith("ont add ") and (
+        position is None or command.split()[2:4] != list(position.groups())
+    ):
+        return "La OLT no confirmó la posición de la ONU."
+    return None
 
 
 @contextmanager
@@ -190,3 +219,54 @@ def parse_optical_info(output: str, port: PonPort) -> list[OnuSignal]:
         if not signals:
             raise ValueError("la tabla no tiene mediciones")
         return signals
+
+
+def parse_service_ports(output: str, port: PonPort, onu_id: int) -> list[ServicePort]:
+    with _parsing("los servicios de la ONU", output):
+        services = []
+        for row in _rows("service_port", output):
+            if (_port(f"{row['CARD']}/{row['PORT']}"), int(row["ONU_ID"])) != (port, onu_id):
+                raise ValueError("hay un servicio de otra ONU")
+            services.append(
+                ServicePort(
+                    index=int(row["INDEX"]),
+                    vlan=int(row["VLAN"]),
+                    gemport=int(row["GEMPORT"]),
+                    user_vlan=int(row["FLOW"]) if row["FLOW"].isdigit() else None,
+                )
+            )
+        total = _SERVICE_PORT_TOTAL.search(output)
+        if total is None or int(total[1]) != len(services):
+            raise ValueError("la cantidad de servicios no coincide con la que informa la OLT")
+        return services
+
+
+def parse_onu_config(output: str, port: PonPort, onu_id: int) -> OnuConfig:
+    """Lee los comandos que crean la ONU. Falla ante cualquier línea que no se reconozca.
+
+    La OLT parte las líneas largas: un comando empieza con espacio y su continuación no.
+    """
+    with _parsing("la configuración de la ONU", output):
+        lines: list[str] = []
+        for line in _PREAMBLE.sub("", output).splitlines():
+            if not line.strip() or line.startswith(("#", "[", "return")):
+                lines.append("")
+            elif line.startswith(" ") or not lines or not lines[-1]:
+                lines.append(line)
+            else:
+                lines[-1] += line
+        position = re.escape(f"{port.port} {onu_id}")
+        onu = re.compile(rf"ont [a-z][a-z0-9-]*(?: [a-z][a-z0-9-]*)* {position}(?: [ -~]+)?")
+        service = re.compile(rf"service-port (\d+) vlan \d+ gpon {port} ont {onu_id} [\w ./-]+")
+        commands: list[str] = []
+        service_ports: dict[int, str] = {}
+        for command in (line.strip() for line in lines):
+            if match := service.fullmatch(command):
+                service_ports[int(match[1])] = command
+            elif onu.fullmatch(command) or command == f"interface gpon {port.frame}/{port.slot}":
+                commands.append(command)
+            elif command and not command.startswith("<"):
+                raise ValueError("línea de configuración desconocida")
+        if not any(command.startswith("ont add ") for command in commands):
+            raise ValueError("falta el alta de la ONU")
+        return OnuConfig(commands=(*commands, *service_ports.values()), service_ports=service_ports)

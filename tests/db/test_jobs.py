@@ -1,6 +1,5 @@
 """Sincronización y medición: de la petición al resultado, pasando por la cola y el worker."""
 
-import asyncio
 from collections.abc import Callable
 from typing import Any
 
@@ -8,10 +7,7 @@ import psycopg
 import pytest
 from fake_olt import OTHER_PORT, PORT, FakeOlt, make_onu, make_signal
 from fastapi.testclient import TestClient
-from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from olt_api.core.config import Settings
-from olt_api.db.engine import create_engine
 from olt_api.drivers.base import (
     Board,
     CommandError,
@@ -20,8 +16,6 @@ from olt_api.drivers.base import (
     ParseError,
 )
 from olt_api.jobs import queue
-from olt_api.jobs.tasks import fail_lost_jobs
-from olt_api.services.execution import WorkerContext
 
 pytestmark = pytest.mark.db
 
@@ -226,7 +220,7 @@ def test_lost_jobs_are_closed_and_free_the_olt(
     olt: FakeOlt,
     olt_id: int,
     run: Run,
-    settings: Settings,
+    clean_lost_jobs: Callable[[], None],
     database: psycopg.Connection,
 ) -> None:
     client.post(f"/api/v1/olts/{olt_id}/sync")
@@ -244,14 +238,7 @@ def test_lost_jobs_are_closed_and_free_the_olt(
         (olt_id,),
     )
 
-    async def clean() -> None:
-        engine = create_engine(settings.database_url)
-        app = queue.create_queue_app(settings.database_url)
-        async with app.open_async():
-            await fail_lost_jobs(app, WorkerContext(async_sessionmaker(engine), olt))
-        await engine.dispose()
-
-    asyncio.run(clean())
+    clean_lost_jobs()
     assert client.get("/api/v1/jobs/1").json()["error_code"] == "worker_lost"
     assert client.get("/api/v1/jobs/2").json()["error_code"] == "queue_unavailable"
     assert run(f"/olts/{olt_id}/sync")["status"] == "succeeded"

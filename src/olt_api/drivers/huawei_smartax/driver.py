@@ -1,15 +1,20 @@
-"""Operaciones de lectura sobre una OLT Huawei SmartAX."""
+"""Operaciones sobre una OLT Huawei SmartAX."""
+
+from collections.abc import Sequence
 
 from olt_api.drivers.base import (
     Board,
     CliSession,
     CommandError,
     OltVersion,
+    OnuConfig,
     OnuSignal,
     OnuStatus,
     ParseError,
     PonPort,
+    ServicePort,
     UnconfiguredOnu,
+    WriteRecorder,
 )
 from olt_api.drivers.huawei_smartax import commands, parsers
 
@@ -18,6 +23,7 @@ DEVICE_TYPE = "huawei_smartax"
 # Así informa la OLT que no hay ONUs pendientes, o ninguna en un puerto: no es un fallo.
 _NO_AUTOFIND_ONUS = "The automatically found ONTs do not exist"
 _NO_PORT_ONUS = "The ONT does not exist"
+_NO_SERVICE_PORTS = "No service virtual port can be operated"
 
 # Puertos PON según las cuatro últimas letras del modelo de tarjeta.
 # GPHF, GPUF, GPLF y GPSF: https://www.hua-network.com/news/huawei-gpon-service-boards-for-ma5800-olt
@@ -72,6 +78,42 @@ class HuaweiSmartAxDriver:
         output = self._run(commands.display_optical_info(port))
         self._session.leave()
         return parsers.parse_optical_info(output, port)
+
+    def read_service_ports(self, port: PonPort, onu_id: int) -> list[ServicePort]:
+        command = commands.display_service_ports(port, onu_id)
+        output = self._session.configure(command)
+        self._session.leave()
+        try:
+            self._check(command, output)
+        except CommandError as exc:
+            if _NO_SERVICE_PORTS in exc.message:
+                return []
+            raise
+        return parsers.parse_service_ports(output, port, onu_id)
+
+    def read_onu_config(self, port: PonPort, onu_id: int) -> OnuConfig:
+        command = commands.display_onu_config(port, onu_id)
+        output = self._session.configure(command)
+        self._session.leave()
+        self._check(command, output)
+        return parsers.parse_onu_config(output, port, onu_id)
+
+    def apply(self, commands: Sequence[str], record: WriteRecorder) -> None:
+        for command in commands:
+            record(command, None)
+            output = self._session.configure(command)
+            if parsers.asks_confirmation(output):
+                # Solo se acepta la pregunta conocida: otra podría avisar de algo peor.
+                if not command.startswith("undo service-port port "):
+                    record(command, output)
+                    raise CommandError(command, "La OLT pidió una confirmación inesperada.")
+                output += self._session.confirm()
+            record(command, output)
+            error = parsers.find_error(output) or parsers.find_unapplied(command, output)
+            # Sin servicios que quitar, el resultado ya es el buscado.
+            if error and not (command.startswith("undo ") and _NO_SERVICE_PORTS in error):
+                raise CommandError(command, error)
+        self._session.leave()
 
     def _run(self, command: str) -> str:
         output = self._session.run(command)

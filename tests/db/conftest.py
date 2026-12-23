@@ -7,10 +7,15 @@ import pytest
 from accounts import PASSWORD, log_in
 from fake_olt import FakeOlt
 from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from olt_api import worker
 from olt_api.core.config import Settings
+from olt_api.db.engine import create_engine
+from olt_api.jobs.queue import create_queue_app
+from olt_api.jobs.tasks import fail_lost_jobs
 from olt_api.main import create_app
+from olt_api.services.execution import WorkerContext
 
 
 @pytest.fixture
@@ -40,7 +45,7 @@ def olt() -> FakeOlt:
 @pytest.fixture
 def work(settings: Settings, olt: FakeOlt, monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
     """Hace que el worker atienda todo lo encolado."""
-    monkeypatch.setattr(worker, "create_reader", lambda _: olt)
+    monkeypatch.setattr(worker, "create_access", lambda _: (olt, olt))
     return lambda: asyncio.run(worker.run_worker(settings, wait=False))
 
 
@@ -59,3 +64,17 @@ def olt_id(client: TestClient) -> int:
     assert response.status_code == 201, response.text
     created: int = response.json()["id"]
     return created
+
+
+@pytest.fixture
+def clean_lost_jobs(settings: Settings, olt: FakeOlt) -> Callable[[], None]:
+    """Ejecuta la limpieza periódica de trabajos que quedaron a medias."""
+
+    async def clean() -> None:
+        engine = create_engine(settings.database_url)
+        app = create_queue_app(settings.database_url)
+        async with app.open_async():
+            await fail_lost_jobs(app, WorkerContext(async_sessionmaker(engine), olt, olt))
+        await engine.dispose()
+
+    return lambda: asyncio.run(clean())

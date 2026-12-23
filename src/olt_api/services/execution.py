@@ -1,4 +1,4 @@
-"""Lo que hace el worker con cada trabajo: leer la OLT y guardar el resultado."""
+"""Lo que hace el worker con cada trabajo: hablar con la OLT y guardar el resultado."""
 
 import asyncio
 import logging
@@ -20,13 +20,17 @@ from olt_api.drivers.base import (
     OltSessionError,
     OltUnreachableError,
     OltVersion,
+    OnuProvision,
+    OnuRemoval,
     OnuSignal,
     OnuStatus,
     ParseError,
     PonPort,
     UnconfiguredOnu,
+    WritePlan,
 )
-from olt_api.services.errors import JobError
+from olt_api.services.errors import JobError, UnknownOutcomeError
+from olt_api.services.writes import JobLog, Session, WriteResult, provision_onu, remove_onu
 
 logger = logging.getLogger(__name__)
 
@@ -40,8 +44,8 @@ ERROR_CODES: dict[type[OltError], str] = {
 }
 
 
-class OltReader(Protocol):
-    """Abre una sesión con la OLT y ejecuta la lectura. Es síncrono.
+class OltAccess(Protocol):
+    """Abre una sesión con la OLT y ejecuta la operación. Es síncrono.
 
     Informa en ``on_command`` cada comando que envía.
     """
@@ -54,7 +58,10 @@ class OltReader(Protocol):
 @dataclass(frozen=True)
 class WorkerContext:
     sessions: async_sessionmaker[AsyncSession]
-    read_olt: OltReader
+    # Puede repetir la operación si la OLT no responde.
+    read_olt: OltAccess
+    # Lo intenta una sola vez.
+    write_olt: OltAccess
 
 
 type Warnings = list[dict[str, Any]]
@@ -83,32 +90,49 @@ async def execute_job(context: WorkerContext, job_id: int) -> None:
     log = {"job_id": job.id, "olt_id": olt.id}
     logger.info("Empieza %s", job.kind, extra=log)
     # Se llena mientras se envían, para que la auditoría los tenga aunque el trabajo falle.
-    commands: list[str] = []
+    job_log = JobLog()
     try:
-        warnings = await _HANDLERS[job.kind](context, olt, job, commands)
+        warnings = await _HANDLERS[job.kind](context, olt, job, job_log)
     except (OltError, JobError) as exc:
         code = exc.code if isinstance(exc, JobError) else ERROR_CODES[type(exc)]
         logger.warning("Falló %s: %s", job.kind, code, extra=log)
-        await _finish(context, job_id, commands, error=(code, str(exc)))
+        await _finish(
+            context,
+            job_id,
+            job_log,
+            error=(code, str(exc)),
+            unknown=isinstance(exc, UnknownOutcomeError),
+        )
     except Exception:
-        await _finish(context, job_id, commands, error=("internal_error", "Error interno."))
+        error = ("internal_error", "Error interno.")
+        # Con una escritura empezada, no se sabe cómo quedó la OLT.
+        await _finish(context, job_id, job_log, error=error, unknown=bool(job_log.transcript))
         raise
     else:
         logger.info("Terminó %s con %d avisos", job.kind, len(warnings), extra=log)
-        await _finish(context, job_id, commands, warnings=warnings)
+        await _finish(context, job_id, job_log, warnings=warnings)
 
 
 async def _finish(
     context: WorkerContext,
     job_id: int,
-    commands: list[str],
+    log: JobLog,
     *,
     error: tuple[str, str] | None = None,
     warnings: Warnings | None = None,
+    unknown: bool = False,
 ) -> None:
     async with context.sessions.begin() as session:
         await repositories.finish_job(
-            session, job_id, error=error, warnings=warnings or [], commands=commands
+            session,
+            job_id,
+            error=error,
+            warnings=warnings or [],
+            commands=log.commands,
+            unknown=unknown,
+            onu_id=log.onu_id,
+            transcript=log.transcript or None,
+            details=log.details,
         )
 
 
@@ -143,8 +167,8 @@ def read_snapshot(driver: OltDriver) -> Snapshot:
     return snapshot
 
 
-async def _sync_olt(context: WorkerContext, olt: Olt, job: Job, commands: list[str]) -> Warnings:
-    snapshot = await asyncio.to_thread(context.read_olt, olt, read_snapshot, commands.append)
+async def _sync_olt(context: WorkerContext, olt: Olt, job: Job, log: JobLog) -> Warnings:
+    snapshot = await asyncio.to_thread(context.read_olt, olt, read_snapshot, log.commands.append)
     now = datetime.now(UTC)
     async with context.sessions.begin() as session:
         stored = await session.get_one(Olt, olt.id)
@@ -161,9 +185,7 @@ async def _sync_olt(context: WorkerContext, olt: Olt, job: Job, commands: list[s
     return snapshot.warnings
 
 
-async def _measure_signal(
-    context: WorkerContext, olt: Olt, job: Job, commands: list[str]
-) -> Warnings:
+async def _measure_signal(context: WorkerContext, olt: Olt, job: Job, log: JobLog) -> Warnings:
     async with context.sessions() as session:
         onu = await session.get(Onu, job.onu_id)
     if onu is None:
@@ -187,7 +209,7 @@ async def _measure_signal(
             if signal.onu_id in onus
         }
 
-    signals = await asyncio.to_thread(context.read_olt, olt, read, commands.append)
+    signals = await asyncio.to_thread(context.read_olt, olt, read, log.commands.append)
     async with context.sessions.begin() as session:
         await repositories.save_signals(session, olt.id, signals, datetime.now(UTC))
     if serial_number not in signals:
@@ -195,7 +217,61 @@ async def _measure_signal(
     return []
 
 
-_HANDLERS: dict[JobKind, Callable[[WorkerContext, Olt, Job, list[str]], Awaitable[Warnings]]] = {
+async def _create_onu(context: WorkerContext, olt: Olt, job: Job, log: JobLog) -> Warnings:
+    onu = OnuProvision.model_validate(job.operation)
+    plan = WritePlan.model_validate(job.plan)
+    write, read = _open_for_write(context, olt, log)
+    result = await asyncio.to_thread(provision_onu, write, read, onu, plan, log)
+    return await _store_write(context, olt, onu, result, log)
+
+
+async def _delete_onu(context: WorkerContext, olt: Olt, job: Job, log: JobLog) -> Warnings:
+    onu = OnuRemoval.model_validate(job.operation)
+    plan = WritePlan.model_validate(job.plan)
+    write, read = _open_for_write(context, olt, log)
+    result = await asyncio.to_thread(remove_onu, write, read, onu, plan, log)
+    return await _store_write(context, olt, onu, result, log)
+
+
+def _open_for_write(context: WorkerContext, olt: Olt, log: JobLog) -> tuple[Session, Session]:
+    # Pudo deshabilitarse mientras el trabajo esperaba.
+    if not olt.write_enabled:
+        raise JobError("write_disabled", "La OLT no tiene habilitada la escritura.")
+
+    def write[T](operation: Callable[[OltDriver], T], /) -> T:
+        return context.write_olt(olt, operation, log.commands.append)
+
+    def read[T](operation: Callable[[OltDriver], T], /) -> T:
+        return context.read_olt(olt, operation, log.commands.append)
+
+    return write, read
+
+
+async def _store_write(
+    context: WorkerContext,
+    olt: Olt,
+    onu: OnuProvision | OnuRemoval,
+    result: WriteResult,
+    log: JobLog,
+) -> Warnings:
+    """Guarda cómo quedó el puerto, también si el cambio falló."""
+    if result.onus is not None:
+        async with context.sessions.begin() as session:
+            await repositories.save_onus(
+                session, olt.id, [onu.port], result.onus, datetime.now(UTC)
+            )
+            stored = await repositories.find_onu_by_serial(session, olt.id, onu.serial_number)
+            if stored is not None:
+                log.onu_id = stored.id
+                await repositories.forget_unconfigured_onu(session, olt.id, onu.serial_number)
+    if result.error:
+        raise (UnknownOutcomeError if result.unknown else JobError)(*result.error)
+    return result.warnings
+
+
+_HANDLERS: dict[JobKind, Callable[[WorkerContext, Olt, Job, JobLog], Awaitable[Warnings]]] = {
     "sync_olt": _sync_olt,
     "measure_signal": _measure_signal,
+    "create_onu": _create_onu,
+    "delete_onu": _delete_onu,
 }

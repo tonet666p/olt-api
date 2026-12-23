@@ -102,10 +102,10 @@ Comportamientos de Huawei SmartAX, tomados de las fuentes de `tests/fixtures/hua
 ## Flujo de una escritura
 
 1. Validar la entrada y comprobar que la OLT tenga `write_enabled=true` (por defecto `false`).
-2. Generar comandos y rollback. Con `dry_run=true`, devolverlos y terminar.
+2. Generar comandos y rollback. Con `dry_run=true`, devolverlos y terminar. El rollback de una baja no se conoce hasta leer la OLT: el worker copia la configuración antes de borrar y, si no puede copiarla completa, aborta.
 3. Encolar el trabajo y responder `202`.
 4. En el worker: leer el estado actual, abortar si cambió lo que se asumía, aplicar, **releer para verificar** y guardar la configuración.
-5. Si falla a medias, ejecutar el rollback en una sesión nueva y registrar el resultado de ambos.
+5. Si falla a medias, ejecutar el rollback en una sesión nueva y registrar el resultado de ambos. Antes de borrar en un rollback, comprobar por serial que la posición sigue siendo de esa ONU.
 6. Auditar siempre: quién, cuándo, OLT, comandos enviados, salida y resultado.
 
 ## Contrato de la API

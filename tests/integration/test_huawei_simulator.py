@@ -4,7 +4,14 @@ from collections.abc import Iterator
 
 import pytest
 
-from olt_api.drivers.base import CommandError, PonPort
+from olt_api.drivers.base import (
+    CommandError,
+    OnuProvision,
+    OnuRemoval,
+    OnuService,
+    PonPort,
+)
+from olt_api.drivers.huawei_smartax import commands
 from olt_api.drivers.huawei_smartax.driver import DEVICE_TYPE, HuaweiSmartAxDriver
 from olt_api.drivers.session import ConnectionParams, open_session
 
@@ -44,3 +51,36 @@ def test_all_reads_share_one_session(driver: HuaweiSmartAxDriver) -> None:
 def test_an_unknown_command_is_an_error(driver: HuaweiSmartAxDriver) -> None:
     with pytest.raises(CommandError):
         driver.read_onus(PonPort(slot=9, port=9))
+
+
+def test_provision_and_removal_are_accepted(driver: HuaweiSmartAxDriver) -> None:
+    """Solo prueba el envío: el simulador no guarda el alta, así que no se puede verificar."""
+    serial = "48575443A1B2C3D4"
+    provision = commands.plan_provision(
+        OnuProvision(
+            port=PORT,
+            onu_id=40,
+            serial_number=serial,
+            description="cliente-prueba",
+            line_profile_id=10,
+            service_profile_id=10,
+            services=(OnuService(vlan=110, user_vlan=110, gemport=1),),
+        )
+    )
+    removal = commands.plan_removal(OnuRemoval(port=PORT, onu_id=40, serial_number=serial))
+    sent: list[str] = []
+    for plan in (provision, removal):
+        driver.apply(
+            [*plan.commands, plan.save],
+            lambda command, output: None if output is None else sent.append(command),
+        )
+    assert sent == [*provision.commands, "save", *removal.commands, "save"]
+    # Al terminar, la sesión sigue sirviendo para verificar.
+    assert len(driver.read_onus(PORT)) == 18
+
+
+def test_a_rejected_write_stops(driver: HuaweiSmartAxDriver) -> None:
+    sent: list[str] = []
+    with pytest.raises(CommandError):
+        driver.apply(["ont delete 0 99", "save"], lambda command, _: sent.append(command))
+    assert set(sent) == {"ont delete 0 99"}

@@ -12,6 +12,7 @@ from sqlalchemy import (
     MetaData,
     String,
     UniqueConstraint,
+    false,
     func,
     text,
     true,
@@ -19,7 +20,8 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
-JobKind = Literal["sync_olt", "measure_signal"]
+JobKind = Literal["sync_olt", "measure_signal", "create_onu", "delete_onu"]
+WRITE_KINDS: tuple[JobKind, ...] = ("create_onu", "delete_onu")
 JobStatus = Literal["queued", "running", "succeeded", "failed", "unknown"]
 RunState = Literal["online", "offline"]
 Role = Literal["viewer", "operator", "admin"]
@@ -33,8 +35,10 @@ AuditAction = Literal[
     "olt_delete",
     "olt_sync",
     "signal_reading",
+    "onu_create",
+    "onu_delete",
 ]
-AuditResult = Literal["pending", "succeeded", "failed"]
+AuditResult = Literal["pending", "succeeded", "failed", "unknown"]
 
 
 class Base(DeclarativeBase):
@@ -70,6 +74,7 @@ class Olt(Base):
     port: Mapped[int]
     username: Mapped[str]
     password_encrypted: Mapped[str]
+    write_enabled: Mapped[bool] = mapped_column(server_default=false())
     product: Mapped[str | None]
     software_version: Mapped[str | None]
     patch: Mapped[str | None]
@@ -155,9 +160,10 @@ class Job(Base):
             "kind",
             "onu_id",
             unique=True,
-            postgresql_where=text("status = 'queued'"),
+            postgresql_where=text("status = 'queued' AND kind IN ('sync_olt', 'measure_signal')"),
             postgresql_nulls_not_distinct=True,
         ),
+        UniqueConstraint("requested_by", "idempotency_key"),
         Index("ix_jobs_active", "olt_id", postgresql_where=text("finished_at IS NULL")),
     )
 
@@ -169,6 +175,13 @@ class Job(Base):
     status: Mapped[JobStatus] = mapped_column(server_default="queued")
     # Vacío hasta que Procrastinate acepta el trabajo.
     queue_job_id: Mapped[int | None]
+    # Solo en las escrituras: quién la pidió y con qué clave, para reconocer un doble clic.
+    requested_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    idempotency_key: Mapped[str | None]
+    request: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    # ``OnuProvision`` u ``OnuRemoval``, y el ``WritePlan`` que se generó al pedirla.
+    operation: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    plan: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     error_code: Mapped[str | None]
     error_detail: Mapped[str | None]
     warnings: Mapped[list[dict[str, Any]]] = mapped_column(
@@ -228,3 +241,5 @@ class AuditEvent(Base):
     details: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     # Los que envió el worker. Nulo si la acción no habla con la OLT o no terminó.
     commands: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
+    # Cada comando de escritura con su respuesta, nula si no llegó. Las lecturas no se guardan.
+    transcript: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))

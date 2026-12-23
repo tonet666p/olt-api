@@ -31,5 +31,12 @@ class TooManyAttemptsError(ServiceError):
         self.retry_after = retry_after
 
 
+class InvalidRequestError(ServiceError): ...
+
+
 class JobError(ServiceError):
     """Un trabajo no pudo dar el resultado pedido. Queda en ``error_code`` del trabajo."""
+
+
+class UnknownOutcomeError(JobError):
+    """No se sabe si la OLT aplicó el cambio. El trabajo queda ``unknown``."""
